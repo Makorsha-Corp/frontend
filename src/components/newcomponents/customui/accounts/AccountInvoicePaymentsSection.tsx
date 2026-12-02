@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { appToast } from '@/lib/appToast';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -76,7 +76,10 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
     { invoice_id: invoice.id, skip: 0, limit: 100 },
     { skip: !invoice.id || isTourInvoice },
   );
-  const payments = isTourInvoice ? (tourPayments ?? []) : fetchedPayments;
+  const payments = useMemo(
+    () => (isTourInvoice ? (tourPayments ?? []) : fetchedPayments),
+    [isTourInvoice, tourPayments, fetchedPayments],
+  );
 
   const [createPayment, { isLoading: isCreatingPayment }] = useCreateInvoicePaymentMutation();
   const [voidPayment, { isLoading: isVoidingPayment }] = useVoidInvoicePaymentMutation();

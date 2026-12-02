@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDispatch } from '@/app/hooks';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -529,6 +529,14 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
     window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_TYPE_READY_EVENT));
   }, [worksTypeId, tourCreateMode, workTourActive, tourCreateConfig]);
 
+  const applyTourRecurringCadence = useCallback(() => {
+    if (!tourCreateConfig) return;
+    const startIso = workWhenDate(tourCreateConfig.workWhen);
+    setRecurringEnabled(true);
+    setRecurrenceCadence(DEFAULT_RECURRENCE_CADENCE);
+    setRecurrenceEndDate(workTourRecurrenceEndIso(startIso));
+  }, [tourCreateConfig]);
+
   useEffect(() => {
     if (!tourCreateMode || !workTourActive || !tourCreateConfig) return;
     const onCreateAutofill = (event: Event) => {
@@ -558,7 +566,7 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
     };
     window.addEventListener(HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL_EVENT, onCreateAutofill);
     return () => window.removeEventListener(HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL_EVENT, onCreateAutofill);
-  }, [tourCreateMode, workTourActive, tourCreateConfig]);
+  }, [tourCreateMode, workTourActive, tourCreateConfig, applyTourRecurringCadence]);
 
   const entryStartDate = workWhenDate(workWhen);
   const workClock = workWhenClock(workWhen);
@@ -747,14 +755,6 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
     if (!isPastWorkDate) return;
     setRecurringEnabled(false);
   }, [isPastWorkDate]);
-
-  const applyTourRecurringCadence = () => {
-    if (!tourCreateConfig) return;
-    const startIso = workWhenDate(tourCreateConfig.workWhen);
-    setRecurringEnabled(true);
-    setRecurrenceCadence(DEFAULT_RECURRENCE_CADENCE);
-    setRecurrenceEndDate(workTourRecurrenceEndIso(startIso));
-  };
 
   const addLine = () => setLines((prev) => [...prev, emptyPartLine()]);
   const removeLine = (key: string) => {
@@ -1263,15 +1263,17 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
       );
     }
   };
+  const handleSubmitRef = useRef(handleSubmit);
+  handleSubmitRef.current = handleSubmit;
 
   useEffect(() => {
     if (!tourCreateMode || !workTourActive) return;
     const onTourSubmit = () => {
-      void handleSubmit();
+      void handleSubmitRef.current();
     };
     window.addEventListener(HELP_GUIDE_WORK_ORDER_SUBMIT_EVENT, onTourSubmit);
     return () => window.removeEventListener(HELP_GUIDE_WORK_ORDER_SUBMIT_EVENT, onTourSubmit);
-  }, [tourCreateMode, workTourActive, handleSubmit]);
+  }, [tourCreateMode, workTourActive]);
 
   const applyTemplateData = async (template: WorkOrderTemplate) => {
     setSelectedTemplateId(String(template.id));

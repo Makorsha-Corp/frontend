@@ -17,6 +17,7 @@
   "noAccountsInView": "No accounts in this view",
   "loadAccountsFailed": "Failed to load accounts.",
   "manageAccounts": "Manage Accounts",
+  "accountDetails": "Account details",
   "searchAccountsPlaceholder": "Search accounts...",
   "searchSectionPlaceholder": "Search {{section}}...",
   "noOpenInvoicesInView": "No accounts here have open {{balanceType}} invoices right now. Try another section or open an account from an invoice.",

@@ -301,7 +301,7 @@ export function purchaseTourSnapshotReducer(
         required,
         met: approvedCount >= required && required > 0,
       };
-      let next: PurchaseTourSnapshotState = {
+      const next: PurchaseTourSnapshotState = {
         ...state,
         approversList: { approvers, summary },
         order: { ...state.order, updated_at: now, updated_by: action.userId },
@@ -324,7 +324,7 @@ export function purchaseTourSnapshotReducer(
         updated_at: now,
         updated_by: action.userId,
       };
-      let next: PurchaseTourSnapshotState = {
+      const next: PurchaseTourSnapshotState = {
         ...state,
         invoice,
         order: {
@@ -402,7 +402,7 @@ export function purchaseTourSnapshotReducer(
     case 'markComplete': {
       if (!state.active) return state;
       const now = new Date().toISOString();
-      let next: PurchaseTourSnapshotState = {
+      const next: PurchaseTourSnapshotState = {
         ...state,
         order: {
           ...state.order,
@@ -427,7 +427,7 @@ export function purchaseTourSnapshotReducer(
         payment_status: 'paid',
         updated_at: new Date().toISOString(),
       };
-      let next: PurchaseTourSnapshotState = { ...state, invoice };
+      const next: PurchaseTourSnapshotState = { ...state, invoice };
       return {
         ...next,
         events: appendPoEvent(next, 'payment_recorded', 'Payment recorded', null, null),

@@ -47,7 +47,7 @@ const WorkOrderTourDetailPanel: React.FC = () => {
 
   const [startDialogOpen, setStartDialogOpen] = useState(false);
 
-  const approvers = approversList?.approvers ?? [];
+  const approvers = useMemo(() => approversList?.approvers ?? [], [approversList?.approvers]);
   const approvalSummary: WorkOrderApprovalSummary =
     approversList?.summary ?? { approved_count: 0, required: 1, met: false };
 
@@ -152,13 +152,13 @@ const WorkOrderTourDetailPanel: React.FC = () => {
     return () => window.removeEventListener(HELP_GUIDE_WO_TOUR_ACTION_EVENT, onWoTourAction);
   }, [active, order, tourSnapshot, currentUserId, user?.name, user?.email]);
 
-  const snapshotEvents = tourSnapshot?.state.events ?? [];
   const snapshotDiscussions = tourSnapshot?.state.discussions ?? [];
 
   const filteredEvents = useMemo(() => {
     if (!order) return [];
+    const snapshotEvents = tourSnapshot?.state.events ?? [];
     return buildWorkOrderEventLogEntries(order, snapshotEvents, { showUpdateEvents: false });
-  }, [order, snapshotEvents]);
+  }, [order, tourSnapshot?.state.events]);
 
   if (!active || !order) {
     return null;

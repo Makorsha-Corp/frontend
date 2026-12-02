@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlaskConical, Plus } from 'lucide-react';
 import { AppShellHeaderCompactList } from '@/components/newcomponents/customui/AppShellHeaderCompactList';
@@ -75,30 +75,30 @@ const ProductionTourShell: React.FC = () => {
     if (!state.active) seed();
   }, [seed, state.active]);
 
-  const confirmLine = () => {
+  const confirmLine = useCallback(() => {
     applyTourAction('confirm_line');
     window.dispatchEvent(new CustomEvent(HELP_GUIDE_PRODUCTION_TOUR_LINE_DONE_EVENT));
-  };
+  }, [applyTourAction]);
 
-  const confirmRecipe = () => {
+  const confirmRecipe = useCallback(() => {
     applyTourAction('confirm_recipe');
     window.dispatchEvent(new CustomEvent(HELP_GUIDE_PRODUCTION_TOUR_RECIPE_DONE_EVENT));
-  };
+  }, [applyTourAction]);
 
-  const confirmBatch = () => {
+  const confirmBatch = useCallback(() => {
     applyTourAction('confirm_batch');
     window.dispatchEvent(new CustomEvent(HELP_GUIDE_PRODUCTION_TOUR_BATCH_DONE_EVENT));
-  };
+  }, [applyTourAction]);
 
-  const confirmItemPick = () => {
+  const confirmItemPick = useCallback(() => {
     applyTourAction('confirm_material_pick');
     window.dispatchEvent(new CustomEvent(HELP_GUIDE_PRODUCTION_TOUR_ITEM_PICK_DONE_EVENT));
-  };
+  }, [applyTourAction]);
 
-  const handleLineMachinePickConfirm = () => {
+  const handleLineMachinePickConfirm = useCallback(() => {
     confirmLineMachinePick();
     window.dispatchEvent(new CustomEvent(HELP_GUIDE_PRODUCTION_TOUR_LINE_MACHINE_PICK_DONE_EVENT));
-  };
+  }, [confirmLineMachinePick]);
 
   useEffect(() => {
     const onOpenLineDialogFromTour = () => openLineDialog();
@@ -185,7 +185,17 @@ const ProductionTourShell: React.FC = () => {
       window.removeEventListener(HELP_GUIDE_PRODUCTION_TOUR_LINE_DETAIL_SETUP_TAB_EVENT, onLineDetailSetupTab);
       window.removeEventListener(HELP_GUIDE_PRODUCTION_TOUR_LINE_DETAIL_CLOSE_EVENT, onLineDetailClose);
     };
-  }, [applyTourAction, closeLineDetail, confirmLineMachinePick, selectBatch, setLineDetailTab]);
+  }, [
+    applyTourAction,
+    closeLineDetail,
+    confirmBatch,
+    confirmItemPick,
+    confirmLine,
+    confirmRecipe,
+    handleLineMachinePickConfirm,
+    selectBatch,
+    setLineDetailTab,
+  ]);
 
   const openSample = () => {
     if (!state.batchCreated) return;

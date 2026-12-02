@@ -407,7 +407,7 @@ const AccountsLandingPageInner: React.FC<{ initialSection?: AccountsHubSectionPa
                   className={appShellHeaderControlClass}
                   data-testid="account-open-details-dialog"
                 >
-                  Account details
+                  {t('accountDetails')}
                 </Button>
               </div>
             </div>

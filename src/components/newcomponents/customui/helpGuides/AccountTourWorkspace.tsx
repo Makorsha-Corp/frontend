@@ -34,7 +34,7 @@ const AccountTourWorkspace: React.FC = () => {
 
   const state = tourSnapshot?.state;
   const account = state?.account;
-  const invoices = state?.invoices ?? [];
+  const invoices = useMemo(() => state?.invoices ?? [], [state?.invoices]);
   const selectedInvoiceId = state?.selectedInvoiceId ?? null;
   const invoiceOrderNumberMap = useMemo(
     () => new Map(Object.entries(state?.invoiceOrderNumberMap ?? {}).map(([k, v]) => [Number(k), v])),

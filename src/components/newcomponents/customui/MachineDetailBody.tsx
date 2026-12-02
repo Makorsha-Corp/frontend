@@ -133,9 +133,10 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
     },
     { skip: isTourMachine || !machine.id },
   );
-  const activityEvents: MachineActivityEvent[] = isTourMachine
-    ? (tourSnapshot?.state.activityEvents ?? [])
-    : apiActivityEvents;
+  const activityEvents = useMemo((): MachineActivityEvent[] => {
+    if (isTourMachine) return tourSnapshot?.state.activityEvents ?? [];
+    return apiActivityEvents;
+  }, [isTourMachine, tourSnapshot?.state.activityEvents, apiActivityEvents]);
   const activityLoadingResolved = isTourMachine ? false : activityLoading;
   const groupedActivityEvents = useMemo(() => groupMachineActivityEvents(activityEvents), [activityEvents]);
 

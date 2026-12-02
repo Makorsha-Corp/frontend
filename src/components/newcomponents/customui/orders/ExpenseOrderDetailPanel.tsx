@@ -198,7 +198,10 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
   const [voidOrder, { isLoading: isVoiding }] = useVoidExpenseOrderMutation();
 
   const approvers: ExpenseOrderApprover[] = approversData?.approvers ?? [];
-  const approvalSummary = approversData?.summary ?? { approved_count: 0, required: 0, met: true };
+  const approvalSummary = useMemo(
+    () => approversData?.summary ?? { approved_count: 0, required: 0, met: true },
+    [approversData?.summary],
+  );
   const requiredApprovals =
     order.required_approvals != null ? String(order.required_approvals) : '';
 
@@ -351,6 +354,7 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
     markComplete,
     tourRecordPaymentMode,
     tourSnapshot,
+    isSnapshot,
     currentUserId,
     user?.name,
     user?.email,

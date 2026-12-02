@@ -655,16 +655,18 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
       appToast.error(e?.data?.detail || 'Failed to create transfer order');
     }
   };
+  const handleSubmitRef = useRef(handleSubmit);
+  handleSubmitRef.current = handleSubmit;
 
   useEffect(() => {
     if (!tourCreateMode || !transferTourActive || !open) return;
     const onTourSubmit = () => {
       const fakeEvent = { preventDefault: () => undefined } as React.FormEvent;
-      void handleSubmit(fakeEvent);
+      void handleSubmitRef.current(fakeEvent);
     };
     window.addEventListener(HELP_GUIDE_TRANSFER_ORDER_SUBMIT_EVENT, onTourSubmit);
     return () => window.removeEventListener(HELP_GUIDE_TRANSFER_ORDER_SUBMIT_EVENT, onTourSubmit);
-  }, [tourCreateMode, transferTourActive, open, handleSubmit]);
+  }, [tourCreateMode, transferTourActive, open]);
 
   const lineItemsBlock = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">

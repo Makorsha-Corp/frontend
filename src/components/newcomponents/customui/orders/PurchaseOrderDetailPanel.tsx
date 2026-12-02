@@ -803,6 +803,8 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
       },
     });
   };
+  const scrollToApproveButtonRef = useRef(scrollToApproveButton);
+  scrollToApproveButtonRef.current = scrollToApproveButton;
 
   const scrollToApprovalsFromChecklist = () => {
     if (
@@ -825,7 +827,7 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
       setHelpGuideSpotlightTarget(detail ?? null);
       if (detail === 'approve') {
         requestAnimationFrame(() => {
-          scrollToApproveButton();
+          scrollToApproveButtonRef.current();
         });
       }
     };

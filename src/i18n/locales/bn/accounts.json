@@ -17,6 +17,7 @@
   "noAccountsInView": "এই ভিউতে কোনো হিসাব নেই",
   "loadAccountsFailed": "হিসাব লোড করা যায়নি।",
   "manageAccounts": "হিসাব পরিচালনা",
+  "accountDetails": "হিসাব বিবরণ",
   "searchAccountsPlaceholder": "হিসাব খুঁজুন...",
   "searchSectionPlaceholder": "{{section}} খুঁজুন...",
   "noOpenInvoicesInView": "এই ভিউতে খোলা {{balanceType}} ইনভয়েস নেই। অন্য সেকশন বা ইনভয়েস থেকে হিসাব খুলুন।",
