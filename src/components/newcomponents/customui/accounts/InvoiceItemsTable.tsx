@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2, Package } from 'lucide-react';
 import { useGetInvoiceItemsQuery } from '@/features/accountInvoices/accountInvoicesApi';
+import { isTourSnapshotInvoiceId } from '@/features/helpGuides/tourRecordPayment';
 import { formatInvoiceCurrency } from './accountInvoiceFormatters';
 import { INVOICE_DETAIL_SECTION_SHELL } from './AccountInvoiceSummaryCard';
 import { cn } from '@/lib/utils';
@@ -15,7 +16,9 @@ const shellClass = (embedded: boolean) =>
   embedded ? 'space-y-3' : cn(INVOICE_DETAIL_SECTION_SHELL, 'px-4 py-3 space-y-3');
 
 const InvoiceItemsTable: React.FC<InvoiceItemsTableProps> = ({ invoiceId, embedded = false }) => {
-  const { data: items = [], isLoading } = useGetInvoiceItemsQuery(invoiceId);
+  const { data: items = [], isLoading } = useGetInvoiceItemsQuery(invoiceId, {
+    skip: isTourSnapshotInvoiceId(invoiceId),
+  });
 
   if (isLoading) {
     return (

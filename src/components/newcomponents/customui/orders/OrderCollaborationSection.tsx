@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { ChevronRight, Paperclip } from 'lucide-react';
 
 import { Tabs } from '@/components/ui/tabs';
@@ -19,7 +19,7 @@ import { useIsLgScreen } from '@/hooks/useIsLgScreen';
 import { cn } from '@/lib/utils';
 import { ORDER_DISCUSSION_SECTION_ID, DISCUSSION_URL_HASH } from '@/constants/discussion';
 import type { AttachmentEntityType } from '@/types/attachment';
-import type { DiscussionEntityType } from '@/types/discussion';
+import type { Discussion, DiscussionEntityType } from '@/types/discussion';
 
 type CollaborationTab = 'discussion' | 'attachments';
 
@@ -34,6 +34,7 @@ export interface OrderCollaborationSectionProps {
   entityId: number;
   readOnly?: boolean;
   className?: string;
+  snapshotDiscussions?: Discussion[];
 }
 
 interface OrderAttachmentsCardProps {
@@ -174,6 +175,7 @@ export default function OrderCollaborationSection({
   entityId,
   readOnly = false,
   className,
+  snapshotDiscussions,
 }: OrderCollaborationSectionProps) {
   const isLgScreen = useIsLgScreen();
   const [mobileTab, setMobileTab] = useState<CollaborationTab>('discussion');
@@ -219,6 +221,7 @@ export default function OrderCollaborationSection({
             entityType={discussionEntityType}
             entityId={entityId}
             readOnly={readOnly}
+            snapshotDiscussions={snapshotDiscussions}
             compactBody
             compactBodyHeightClass={COLLABORATION_BODY_HEIGHT}
             compactBodyMinHeightClass={COLLABORATION_CONTENT_MIN_H}
@@ -283,6 +286,7 @@ export default function OrderCollaborationSection({
                   entityType={discussionEntityType}
                   entityId={entityId}
                   readOnly={readOnly}
+                  snapshotDiscussions={snapshotDiscussions}
                   embeddedInTabs
                 />
               ) : (

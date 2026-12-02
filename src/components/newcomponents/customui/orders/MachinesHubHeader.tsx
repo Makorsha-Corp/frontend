@@ -120,11 +120,15 @@ const MachinesHubHeader: React.FC<MachinesHubHeaderProps> = ({
           </Button>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {activeTab === 'machines' && machinesActions ? (
-              <AppShellHeaderIconAction
-                icon={Plus}
-                onClick={machinesActions.onAddMachine}
-                ariaLabel={t('addMachine')}
-              />
+              <>
+                <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.machines} compact />
+                <AppShellHeaderIconAction
+                  icon={Plus}
+                  onClick={machinesActions.onAddMachine}
+                  ariaLabel={t('addMachine')}
+                  data-help-tour="machines.header-add"
+                />
+              </>
             ) : null}
             {activeTab === 'workOrders' && workOrdersActions ? (
               <>
@@ -136,6 +140,7 @@ const MachinesHubHeader: React.FC<MachinesHubHeaderProps> = ({
                   className={appShellHeaderControlClass}
                   onClick={workOrdersActions.onManageRecurringPrograms}
                   aria-label={t('hubManageRecurringAria')}
+                  data-help-tour="work-orders.header-recurrings"
                 >
                   <Repeat2 className="h-4 w-4" />
                 </Button>
@@ -146,6 +151,7 @@ const MachinesHubHeader: React.FC<MachinesHubHeaderProps> = ({
                   className={appShellHeaderControlClass}
                   onClick={workOrdersActions.onManagePresetsPrograms}
                   aria-label={t('hubManageTemplatesAria')}
+                  data-help-tour="work-orders.header-templates"
                 >
                   <LayoutTemplate className="h-4 w-4" />
                 </Button>
@@ -166,29 +172,35 @@ const MachinesHubHeader: React.FC<MachinesHubHeaderProps> = ({
             <div className={appShellHeaderLeftGroupClass}>
               <MachinesWorkOrdersTabs activeTab={activeTab} onTabChange={onTabChange} />
               <div className={appShellHeaderScopeSeparatorClass} aria-hidden />
-              <MachinesInlineLocationFilters
-                which="factories"
-                {...locationFilterProps}
-                open={factoryPickerOpen}
-                onOpenChange={onFactoryPickerOpenChange}
-                highlight={factoryPickerHighlight}
-                onHighlightDismiss={onFactoryPickerHighlightDismiss}
-              />
-              <MachinesInlineLocationFilters which="sections" {...locationFilterProps} />
+              <div className="flex items-center gap-2" data-help-tour="machines.header-scope">
+                <MachinesInlineLocationFilters
+                  which="factories"
+                  {...locationFilterProps}
+                  open={factoryPickerOpen}
+                  onOpenChange={onFactoryPickerOpenChange}
+                  highlight={factoryPickerHighlight}
+                  onHighlightDismiss={onFactoryPickerHighlightDismiss}
+                />
+                <MachinesInlineLocationFilters which="sections" {...locationFilterProps} />
+              </div>
             </div>
 
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
               {activeTab === 'machines' && machinesActions ? (
-                <Button
-                  onClick={machinesActions.onAddMachine}
-                  className={cn(
-                    appShellHeaderControlClass,
-                    'shrink-0 bg-brand-primary shadow-sm hover:bg-brand-primary-hover',
-                  )}
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  {t('addMachineTitle')}
-                </Button>
+                <>
+                  <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.machines} />
+                  <Button
+                    onClick={machinesActions.onAddMachine}
+                    className={cn(
+                      appShellHeaderControlClass,
+                      'shrink-0 bg-brand-primary shadow-sm hover:bg-brand-primary-hover',
+                    )}
+                    data-help-tour="machines.header-add"
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    {t('addMachineTitle')}
+                  </Button>
+                </>
               ) : null}
               {activeTab === 'workOrders' && workOrdersActions ? (
                 <>
@@ -198,6 +210,7 @@ const MachinesHubHeader: React.FC<MachinesHubHeaderProps> = ({
                     variant="outline"
                     className={appShellHeaderControlClass}
                     onClick={workOrdersActions.onManageRecurringPrograms}
+                    data-help-tour="work-orders.header-recurrings"
                   >
                     <Repeat2 className="mr-2 h-4 w-4" />
                     {t('hubRecurrings')}
@@ -207,6 +220,7 @@ const MachinesHubHeader: React.FC<MachinesHubHeaderProps> = ({
                     variant="outline"
                     className={appShellHeaderControlClass}
                     onClick={workOrdersActions.onManagePresetsPrograms}
+                    data-help-tour="work-orders.header-templates"
                   >
                     <LayoutTemplate className="mr-2 h-4 w-4" />
                     {t('hubTemplates')}

@@ -35,8 +35,16 @@ import {
 } from '@/features/items/itemsCatalogParams';
 import { appToast } from '@/lib/appToast';
 import { cn } from '@/lib/utils';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import {
+  ItemsTourSnapshotProvider,
+  useItemsTourSnapshot,
+} from '@/features/helpGuides/itemsTourSnapshot';
+import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
+import { useTourSampleDetail } from '@/features/helpGuides/useTourPreview';
+import ItemsTourShell from '@/components/newcomponents/customui/helpGuides/ItemsTourShell';
 
-const ItemsPage: React.FC = () => {
+const ItemsPageLive: React.FC = () => {
   const { t } = useTranslation('items');
   const [searchParams, setSearchParams] = useSearchParams();
   const itemIdParam = searchParams.get('itemId');
@@ -436,5 +444,34 @@ const ItemsPage: React.FC = () => {
     </>
   );
 };
+
+const ItemsPageGate: React.FC = () => {
+  const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.items]);
+  const { clear } = useItemsTourSnapshot();
+  const tourWasActiveRef = React.useRef(false);
+
+  useAutoHelpGuide({
+    tourId: HELP_GUIDE_TOUR_ID.items,
+    when: true,
+  });
+
+  useEffect(() => {
+    if (!tourSample.tourActive && tourWasActiveRef.current && !tourSample.postTourExplore) {
+      clear();
+    }
+    tourWasActiveRef.current = tourSample.tourActive;
+  }, [clear, tourSample.postTourExplore, tourSample.tourActive]);
+
+  if (tourSample.tourActive || tourSample.postTourExplore) {
+    return <ItemsTourShell />;
+  }
+  return <ItemsPageLive />;
+};
+
+const ItemsPage: React.FC = () => (
+  <ItemsTourSnapshotProvider>
+    <ItemsPageGate />
+  </ItemsTourSnapshotProvider>
+);
 
 export default ItemsPage;

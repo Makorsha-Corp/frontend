@@ -28,6 +28,7 @@ export interface EoWorkflowChecklistProps {
   onScrollToSection: (section: EoScrollSection) => void;
   onMarkComplete?: () => void;
   isMarkingComplete?: boolean;
+  markCompleteButtonId?: string;
   className?: string;
 }
 
@@ -161,6 +162,7 @@ const EoWorkflowChecklist: React.FC<EoWorkflowChecklistProps> = ({
   onScrollToSection,
   onMarkComplete,
   isMarkingComplete = false,
+  markCompleteButtonId,
   className,
 }) => {
   const progress = getEoChecklistProgress(order, itemCount, approvalSummary, linkedInvoice);
@@ -257,6 +259,7 @@ const EoWorkflowChecklist: React.FC<EoWorkflowChecklistProps> = ({
               />
               <div className="ml-10">
                 <Button
+                  id={markCompleteButtonId}
                   type="button"
                   size="sm"
                   className="bg-brand-primary hover:bg-brand-primary-hover"

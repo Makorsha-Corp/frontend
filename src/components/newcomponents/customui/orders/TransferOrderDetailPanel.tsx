@@ -78,6 +78,14 @@ import {
   trStageBadgeClassName,
   type TrScrollSection,
 } from './transferOrderMilestones';
+import { useTransferTourSnapshotOptional } from '@/features/helpGuides/transferTourSnapshot';
+import { isTransferTourSnapshotOrderId } from '@/features/helpGuides/transferTourSnapshotModel';
+import {
+  HELP_GUIDE_TR_TOUR_ACTION_DONE_EVENT,
+  HELP_GUIDE_TR_TOUR_ACTION_EVENT,
+  type HelpGuideTrTourAction,
+} from '@/features/helpGuides/helpGuideSession';
+import { ORDER_DISCUSSION_SECTION_ID } from '@/constants/discussion';
 
 const confirmedSectionCardClass = 'border-muted-foreground/15 bg-muted/20';
 const confirmedSectionContentClass = 'opacity-[0.88] saturate-[0.92]';
@@ -133,15 +141,28 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   const { workspace, user } = useAppSelector((s) => s.auth);
   const currentUserId = user?.id ?? null;
 
-  const { data: orderFresh } = useGetTransferOrderByIdQuery(orderProp.id, {
-    skip: skipOrderRefetch,
-  });
-  const order = skipOrderRefetch ? orderProp : (orderFresh ?? orderProp);
+  const tourSnapshotOptional = useTransferTourSnapshotOptional();
+  const activeTourSnapshot =
+    tourSnapshotOptional?.state.active === true && isTransferTourSnapshotOrderId(orderProp.id)
+      ? tourSnapshotOptional
+      : null;
+  const isSnapshot = activeTourSnapshot != null;
 
-  const { data: items = [], isLoading: itemsLoading } =
-    useGetTransferOrderItemsQuery(order.id);
-  const { data: approversData } = useGetTransferOrderApproversQuery(order.id);
-  const { data: apiEvents = [] } = useGetTransferOrderEventsQuery(order.id);
+  const { data: orderFresh } = useGetTransferOrderByIdQuery(orderProp.id, {
+    skip: skipOrderRefetch || isSnapshot,
+  });
+  const order = isSnapshot
+    ? (activeTourSnapshot?.state.order ?? orderProp)
+    : skipOrderRefetch
+      ? orderProp
+      : (orderFresh ?? orderProp);
+
+  const { data: itemsFromApi = [], isLoading: itemsLoadingApi } =
+    useGetTransferOrderItemsQuery(order.id, { skip: isSnapshot });
+  const { data: approversData } = useGetTransferOrderApproversQuery(order.id, { skip: isSnapshot });
+  const { data: apiEvents = [] } = useGetTransferOrderEventsQuery(order.id, { skip: isSnapshot });
+  const items = activeTourSnapshot ? activeTourSnapshot.state.items : itemsFromApi;
+  const itemsLoading = isSnapshot ? false : itemsLoadingApi;
   const { data: factories = [] } = useGetFactoriesQuery({ skip: 0, limit: API_LIMITS.FLEXIBLE_1000 });
   const { data: machines = [] } = useGetMachinesQuery({ skip: 0, limit: API_LIMITS.FLEXIBLE_1000 });
   const { data: projects = [] } = useGetProjectsQuery({ skip: 0, limit: API_LIMITS.FLEXIBLE_1000 });
@@ -155,8 +176,12 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   const [approveOrder] = useApproveTransferOrderMutation();
   const [unapproveOrder] = useUnapproveTransferOrderMutation();
 
-  const approvers: TransferOrderApprover[] = approversData?.approvers ?? [];
-  const approvalSummary = approversData?.summary ?? { approved_count: 0, required: 0, met: true };
+  const approvers: TransferOrderApprover[] = activeTourSnapshot
+    ? activeTourSnapshot.state.approversList.approvers
+    : (approversData?.approvers ?? []);
+  const approvalSummary =
+    (activeTourSnapshot ? activeTourSnapshot.state.approversList.summary : approversData?.summary) ??
+    { approved_count: 0, required: 0, met: true };
   const requiredApprovals =
     order.required_approvals != null ? String(order.required_approvals) : '';
 
@@ -165,13 +190,13 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
     setDraft(draftFromOrder(order));
   }, [order.id, order.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isDirty = draft.description !== (order.description ?? '');
+  const isDirty = !isSnapshot && draft.description !== (order.description ?? '');
   const isSaving = isUpdating;
   const orderComplete = Boolean(order.completed_at);
 
   const stageName = deriveTransferOrderStage(order, items);
   const readyForApproval = isTransferReadyForApproval(order, items);
-  const editsLocked = approvalSummary.approved_count > 0;
+  const editsLocked = isSnapshot || approvalSummary.approved_count > 0;
 
   const source = getLocationDisplay(
     order.source_location_type,
@@ -188,7 +213,8 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
     projects
   );
 
-  const { allEvents, filteredEvents } = useTransferOrderEvents(apiEvents, showConfirmEvents);
+  const eventsSource = activeTourSnapshot ? activeTourSnapshot.state.events : apiEvents;
+  const { allEvents, filteredEvents } = useTransferOrderEvents(eventsSource, showConfirmEvents);
 
   const myApproval =
     currentUserId != null ? approvers.find((a) => a.user_id === currentUserId) : undefined;
@@ -242,6 +268,13 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   const transfersComplete = items.length > 0 && transferredCount === items.length;
 
   const handleMarkComplete = async () => {
+    if (isSnapshot && activeTourSnapshot && currentUserId != null) {
+      activeTourSnapshot.markComplete(currentUserId, user?.name ?? user?.email ?? null);
+      setCompleteConfirmOpen(false);
+      appToast.success('Transfer order marked complete');
+      return;
+    }
+    if (isSnapshot) return;
     try {
       await markComplete(order.id).unwrap();
       setCompleteConfirmOpen(false);
@@ -253,6 +286,7 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   };
 
   const handleSave = async () => {
+    if (isSnapshot) return;
     try {
       await updateOrder({
         id: order.id,
@@ -270,6 +304,7 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   const handleDiscard = () => setDraft(draftFromOrder(order));
 
   const handleAddApprover = async (userId: number) => {
+    if (isSnapshot) return;
     try {
       await addApprover({ toId: order.id, user_id: userId }).unwrap();
     } catch (err: unknown) {
@@ -279,6 +314,7 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   };
 
   const handleRemoveApprover = async (userId: number) => {
+    if (isSnapshot) return;
     try {
       await removeApprover({ toId: order.id, userId }).unwrap();
     } catch (err: unknown) {
@@ -288,6 +324,7 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   };
 
   const handleRequiredApprovalsChange = async (value: string) => {
+    if (isSnapshot) return;
     const trimmed = value.trim();
     const parsed = trimmed === '' ? null : Number(trimmed);
     if (parsed != null && (Number.isNaN(parsed) || parsed < 0)) return;
@@ -303,6 +340,13 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
   };
 
   const handleToggleMyApproval = async () => {
+    if (isSnapshot && activeTourSnapshot && currentUserId != null && myApproval) {
+      if (myApproval.approved) return;
+      activeTourSnapshot.approve(currentUserId, user?.name ?? user?.email ?? null);
+      appToast.success('Approved');
+      return;
+    }
+    if (isSnapshot) return;
     if (currentUserId == null || !myApproval) return;
     try {
       if (myApproval.approved) {
@@ -316,6 +360,63 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
     }
   };
 
+  const trTourHelpCtxRef = useRef({
+    myApprovalApproved: myApproval?.approved ?? false,
+    orderComplete,
+    approvalMet: approvalSummary.met,
+  });
+  trTourHelpCtxRef.current = {
+    myApprovalApproved: myApproval?.approved ?? false,
+    orderComplete,
+    approvalMet: approvalSummary.met,
+  };
+
+  useEffect(() => {
+    if (!isSnapshot) return;
+
+    const dispatchDone = (action: HelpGuideTrTourAction) => {
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_TR_TOUR_ACTION_DONE_EVENT, { detail: action }));
+    };
+
+    const onTrTourAction = (event: Event) => {
+      const action = (event as CustomEvent<HelpGuideTrTourAction>).detail;
+      const c = trTourHelpCtxRef.current;
+      try {
+        if (action === 'approve') {
+          if (c.myApprovalApproved || c.approvalMet) {
+            dispatchDone(action);
+            return;
+          }
+          if (activeTourSnapshot && currentUserId != null) {
+            activeTourSnapshot.approve(currentUserId, user?.name ?? user?.email ?? null);
+            appToast.success('Approved');
+            dispatchDone(action);
+          }
+          return;
+        }
+        if (action === 'mark_complete') {
+          if (c.orderComplete) {
+            dispatchDone(action);
+            return;
+          }
+          if (!c.approvalMet) {
+            appToast.error('Approve the transfer before marking it complete');
+            return;
+          }
+          if (activeTourSnapshot && currentUserId != null) {
+            activeTourSnapshot.markComplete(currentUserId, user?.name ?? user?.email ?? null);
+            appToast.success('Transfer order marked complete');
+            dispatchDone(action);
+          }
+        }
+      } catch {
+        appToast.error('Tour action failed');
+      }
+    };
+
+    window.addEventListener(HELP_GUIDE_TR_TOUR_ACTION_EVENT, onTrTourAction);
+    return () => window.removeEventListener(HELP_GUIDE_TR_TOUR_ACTION_EVENT, onTrTourAction);
+  }, [isSnapshot, activeTourSnapshot, currentUserId, user?.name, user?.email]);
 
   const openEditRoute = () => {
     if (editsLocked) return;
@@ -481,6 +582,7 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
               onScrollToManageApprovals={scrollToApprovalsFromChecklist}
               onMarkComplete={() => setCompleteConfirmOpen(true)}
               isMarkingComplete={isMarkingComplete}
+              markCompleteButtonId={isSnapshot ? 'tr-mark-complete-btn' : undefined}
             />
           </div>
 
@@ -629,7 +731,15 @@ const TransferOrderDetailPanel: React.FC<TransferOrderDetailPanelProps> = ({
             </CardContent>
           </Card>
 
-          <DiscussionThread entityType="transfer_order" entityId={order.id} />
+          <div id={ORDER_DISCUSSION_SECTION_ID}>
+            <DiscussionThread
+              entityType="transfer_order"
+              entityId={order.id}
+              snapshotDiscussions={
+                activeTourSnapshot ? activeTourSnapshot.state.discussions : undefined
+              }
+            />
+          </div>
 
           <Card className="flex flex-col max-h-[min(32rem,50vh)] overflow-hidden">
             <CardHeader className="p-4 pb-3 shrink-0">

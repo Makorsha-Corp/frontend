@@ -84,5 +84,21 @@
   "itemUpdatedSuccess": "Item updated successfully!",
   "itemUpdateFailed": "Failed to update item",
   "itemCreateFailed": "Failed to create item",
-  "requiredFieldMarker": "*"
+  "requiredFieldMarker": "*",
+  "helpGuideItems": {
+    "addTitle": "Add to the catalog",
+    "addDesc": "New materials and parts start here. Next opens add with name, unit, and a sample tag already filled in.",
+    "createTitle": "Create the item",
+    "createDesc": "Confirm to close the dialog. Your sample row appears next to the seeded catalog row.",
+    "openRowTitle": "Open item details",
+    "openRowDesc": "The detail dialog holds tabs for how the item is used across the mill.",
+    "overviewTitle": "Overview",
+    "overviewDesc": "KPIs, tags, and shortcuts to placement, purchasing, and activity. Next switches to Placement.",
+    "placementTitle": "Placement",
+    "placementDesc": "Storage totals and machine assignments. Next switches to Purchasing.",
+    "purchasingTitle": "Purchasing",
+    "purchasingDesc": "Supplier spend and purchase lines. Next switches to Activity.",
+    "activityTitle": "Activity",
+    "activityDesc": "Recent inventory movements for this item. Tour ends here — explore the tabs if you like."
+  }
 }

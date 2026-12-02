@@ -41,6 +41,30 @@ import {
 import { cn } from '@/lib/utils';
 import { appToast } from '@/lib/appToast';
 import { apiErrorDetail } from '@/utils/apiError';
+import { useAppSelector } from '@/app/hooks';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
+import {
+  MachineTourSnapshotProvider,
+  useMachineTourSnapshot,
+} from '@/features/helpGuides/machineTourSnapshot';
+import {
+  isMachineTourSnapshotMachineId,
+  MACHINE_TOUR_MACHINE_ID,
+} from '@/features/helpGuides/machineTourSnapshotModel';
+import {
+  HELP_GUIDE_MACHINE_TOUR_ACTION_DONE_EVENT,
+  HELP_GUIDE_MACHINE_TOUR_ACTION_EVENT,
+  HELP_GUIDE_OPEN_SAMPLE_EVENT,
+  HELP_GUIDE_SAMPLE_ROW_ATTR,
+  HELP_GUIDE_TOUR_MACHINE_SAMPLE_ROW_CLICK_EVENT,
+  type HelpGuideMachineTourAction,
+} from '@/features/helpGuides/helpGuideSession';
+import {
+  useOpenCreateMachineOnTourEvent,
+  useResetSelectionWhenTourStarts,
+  useTourSampleDetail,
+} from '@/features/helpGuides/useTourPreview';
 
 const machineSectionHeaderClass = (atTop = false) =>
   cn(
@@ -185,9 +209,10 @@ const parseMachineFiltersFromParams = (params: URLSearchParams): MachinesFilters
   };
 };
 
-const MachinesPage: React.FC = () => {
+const MachinesPageInner: React.FC = () => {
   const { t } = useTranslation('machines');
   const { t: tFactories } = useTranslation('factories');
+  const { workspace, user } = useAppSelector((s) => s.auth);
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: factories = [], isLoading: isLoadingFactories } = useGetFactoriesQuery({ skip: 0, limit: 200 });
   const factoryIdParam = searchParams.get('factoryId');
@@ -232,6 +257,24 @@ const MachinesPage: React.FC = () => {
   const [isAddMachineOpen, setIsAddMachineOpen] = useState(false);
   const [isEditMachineOpen, setIsEditMachineOpen] = useState(false);
   const [isAddFactoryOpen, setIsAddFactoryOpen] = useState(false);
+
+  const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.machines]);
+  const {
+    state: tourSnapshot,
+    seed: seedTourSnapshot,
+    registerFakeMachine,
+    selectMachine: selectTourMachine,
+    applyTourAction,
+    clear: clearTourSnapshot,
+  } = useMachineTourSnapshot();
+  useOpenCreateMachineOnTourEvent(setIsAddMachineOpen);
+
+  useEffect(() => {
+    if (!tourSample.tourActive) {
+      setIsAddMachineOpen(false);
+    }
+  }, [tourSample.tourActive]);
+
   const activeFilters = React.useMemo(
     () => parseMachineFiltersFromParams(searchParams),
     [searchParams]
@@ -418,10 +461,131 @@ const MachinesPage: React.FC = () => {
 
   const effectiveFilteredMachines = React.useMemo(() => machines ?? [], [machines]);
 
+  useAutoHelpGuide({
+    tourId: HELP_GUIDE_TOUR_ID.machines,
+    when: activeTab === 'machines' && !isLoadingFactories,
+  });
+
+  useResetSelectionWhenTourStarts(tourSample.tourActive, () => handleSelectMachine(null));
+
+  const tourWasActiveRef = React.useRef(false);
+  useEffect(() => {
+    if (!tourSample.tourActive && tourWasActiveRef.current && !tourSample.postTourExplore) {
+      clearTourSnapshot();
+    }
+    tourWasActiveRef.current = tourSample.tourActive;
+  }, [tourSample.tourActive, tourSample.postTourExplore, clearTourSnapshot]);
+
+  useEffect(() => {
+    if (!tourSample.tourActive) return;
+    if (tourSnapshot.active) return;
+    if (workspace?.id == null || user?.id == null) return;
+    const factoryId = location.factoryId ?? factories[0]?.id;
+    if (factoryId == null) return;
+    const sectionId =
+      location.sectionId ?? allSections.find((s) => s.factory_id === factoryId)?.id ?? null;
+    const factorySectionName =
+      sectionId != null ? (allSections.find((s) => s.id === sectionId)?.name ?? null) : null;
+    seedTourSnapshot({
+      workspaceId: workspace.id,
+      userId: user.id,
+      userName: user.name ?? user.email ?? null,
+      factoryId,
+      factorySectionId: sectionId,
+      factorySectionName,
+    });
+  }, [
+    tourSample.tourActive,
+    tourSnapshot.active,
+    workspace?.id,
+    user,
+    seedTourSnapshot,
+    location.factoryId,
+    location.sectionId,
+    factories,
+    allSections,
+  ]);
+
+  useEffect(() => {
+    if (!tourSample.tourActive && !tourSample.postTourExplore) return;
+    const onOpenSample = () => {
+      if (!tourSnapshot.hubMachineVisible || !tourSnapshot.machine) return;
+      handleSelectMachine(MACHINE_TOUR_MACHINE_ID);
+      selectTourMachine(MACHINE_TOUR_MACHINE_ID);
+    };
+    window.addEventListener(HELP_GUIDE_OPEN_SAMPLE_EVENT, onOpenSample);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_SAMPLE_EVENT, onOpenSample);
+  }, [
+    tourSample.tourActive,
+    tourSample.postTourExplore,
+    tourSnapshot.hubMachineVisible,
+    tourSnapshot.machine,
+    handleSelectMachine,
+    selectTourMachine,
+  ]);
+
+  useEffect(() => {
+    const onMachineTourAction = (event: Event) => {
+      if (!tourSnapshot.active) return;
+      const action = (event as CustomEvent<HelpGuideMachineTourAction>).detail;
+      applyTourAction(action);
+      const label = action === 'running' ? 'Running' : 'Maintenance';
+      appToast.success(`Status updated to ${label.toLowerCase()}`);
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_MACHINE_TOUR_ACTION_DONE_EVENT, { detail: action }));
+    };
+    window.addEventListener(HELP_GUIDE_MACHINE_TOUR_ACTION_EVENT, onMachineTourAction);
+    return () => window.removeEventListener(HELP_GUIDE_MACHINE_TOUR_ACTION_EVENT, onMachineTourAction);
+  }, [applyTourAction, tourSnapshot.active]);
+
+  const machinesWithTourSample = React.useMemo(() => {
+    const showTourRow =
+      (tourSample.tourActive || tourSample.postTourExplore) &&
+      tourSnapshot.hubMachineVisible &&
+      tourSnapshot.machine != null;
+    if (!showTourRow) return effectiveFilteredMachines;
+    const tourMachine = tourSnapshot.machine!;
+    if (effectiveFilteredMachines.some((m) => m.id === tourMachine.id)) {
+      return effectiveFilteredMachines;
+    }
+    return [tourMachine, ...effectiveFilteredMachines];
+  }, [
+    effectiveFilteredMachines,
+    tourSample.tourActive,
+    tourSample.postTourExplore,
+    tourSnapshot.hubMachineVisible,
+    tourSnapshot.machine,
+  ]);
+
+  const renderMachineListCard = (m: Machine) => {
+    const isTourRow =
+      tourSnapshot.machine?.id === m.id &&
+      tourSnapshot.hubMachineVisible &&
+      (tourSample.tourActive || tourSample.postTourExplore);
+  const card = (
+      <MachineListCardWithLatest
+        machine={m}
+        selected={selectedMachineId === m.id}
+        onSelect={() => {
+          handleSelectMachine(m.id);
+          if (isTourRow) {
+            selectTourMachine(m.id);
+            window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_MACHINE_SAMPLE_ROW_CLICK_EVENT));
+          }
+        }}
+      />
+    );
+    if (!isTourRow) return card;
+    return (
+      <div data-help-tour={HELP_GUIDE_SAMPLE_ROW_ATTR} className="min-w-0">
+        {card}
+      </div>
+    );
+  };
+
   const machinesGroupedBySection = React.useMemo(() => {
     if (!factory || location.sectionId != null) return [];
     const grouped = new Map<number | 'unassigned', Machine[]>();
-    for (const machine of effectiveFilteredMachines) {
+    for (const machine of machinesWithTourSample) {
       const key = machine.factory_section_id ?? 'unassigned';
       const current = grouped.get(key) ?? [];
       current.push(machine);
@@ -439,7 +603,7 @@ const MachinesPage: React.FC = () => {
       groups.push({ key: 'unassigned', label: t('unassignedSection'), machines: unassignedMachines });
     }
     return groups;
-  }, [factory, location.sectionId, effectiveFilteredMachines, sections, t]);
+  }, [factory, location.sectionId, machinesWithTourSample, sections, t]);
 
   const machinesGroupedByFactorySection = React.useMemo(() => {
     if (factory || location.sectionId != null) return [];
@@ -447,7 +611,7 @@ const MachinesPage: React.FC = () => {
     const factoryById = new Map(factories.map((f) => [f.id, f]));
 
     const factoryMap = new Map<number, { bySection: Map<number, Machine[]>; unassigned: Machine[] }>();
-    for (const machine of effectiveFilteredMachines) {
+    for (const machine of machinesWithTourSample) {
       const entry =
         factoryMap.get(machine.factory_id) ?? { bySection: new Map<number, Machine[]>(), unassigned: [] };
       if (machine.factory_section_id != null) {
@@ -481,9 +645,18 @@ const MachinesPage: React.FC = () => {
       })
       .filter((g) => g.factory && g.sections.length > 0)
       .sort((a, b) => (a.factory?.name ?? '').localeCompare(b.factory?.name ?? ''));
-  }, [factory, location.sectionId, allSections, factories, effectiveFilteredMachines, t]);
+  }, [factory, location.sectionId, allSections, factories, machinesWithTourSample, t]);
 
-  const selectedMachine = effectiveFilteredMachines.find((m) => m.id === selectedMachineId) ?? null;
+  const selectedMachine = React.useMemo(() => {
+    if (
+      selectedMachineId != null &&
+      isMachineTourSnapshotMachineId(selectedMachineId) &&
+      tourSnapshot.machine
+    ) {
+      return tourSnapshot.machine;
+    }
+    return machinesWithTourSample.find((m) => m.id === selectedMachineId) ?? null;
+  }, [selectedMachineId, tourSnapshot.machine, machinesWithTourSample]);
 
   const upcomingMachineWorkCount = upcomingMachineWorkFiltered.length;
 
@@ -557,6 +730,7 @@ const MachinesPage: React.FC = () => {
   ]);
 
   const handleDeleteMachine = async (machine: Machine) => {
+    if (isMachineTourSnapshotMachineId(machine.id)) return;
     if (!window.confirm(t('deactivateConfirm', { name: machine.name }))) return;
     try {
       await deleteMachine(machine.id).unwrap();
@@ -629,7 +803,10 @@ const MachinesPage: React.FC = () => {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-6 overflow-x-hidden overflow-y-hidden p-8">
             <Card className="shrink-0 border-border bg-card shadow-sm">
               <CardContent className="p-4 sm:p-5">
-                <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
+                <div
+                  className="flex flex-wrap items-center gap-x-8 gap-y-3"
+                  data-help-tour="machines.kpi-strip"
+                >
                   <div
                     className={cn(
                       machineKpiStripCellClass,
@@ -754,7 +931,7 @@ const MachinesPage: React.FC = () => {
                     <div className="text-center py-16 text-destructive">
                       {t('loadError')}
                     </div>
-                  ) : effectiveFilteredMachines.length === 0 ? (
+                  ) : machinesWithTourSample.length === 0 ? (
                     <div className="space-y-3">
                       <MachineSectionHeaderRow
                         label={kpiContextLabel}
@@ -789,12 +966,7 @@ const MachinesPage: React.FC = () => {
                           />
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-3">
                             {secMachines.map((m) => (
-                              <MachineListCardWithLatest
-                                key={m.id}
-                                machine={m}
-                                selected={selectedMachineId === m.id}
-                                onSelect={() => handleSelectMachine(m.id)}
-                              />
+                              <React.Fragment key={m.id}>{renderMachineListCard(m)}</React.Fragment>
                             ))}
                           </div>
                         </div>
@@ -819,12 +991,7 @@ const MachinesPage: React.FC = () => {
                               />
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-3">
                                 {secGroup.machines.map((m) => (
-                                  <MachineListCardWithLatest
-                                    key={m.id}
-                                    machine={m}
-                                    selected={selectedMachineId === m.id}
-                                    onSelect={() => handleSelectMachine(m.id)}
-                                  />
+                                  <React.Fragment key={m.id}>{renderMachineListCard(m)}</React.Fragment>
                                 ))}
                               </div>
                             </div>
@@ -837,20 +1004,15 @@ const MachinesPage: React.FC = () => {
                     <div className="space-y-3">
                       <MachineSectionHeaderRow
                         label={kpiContextLabel}
-                        count={effectiveFilteredMachines.length}
+                        count={machinesWithTourSample.length}
                         showListToolbar
                         search={activeFilters.search}
                         onSearchChange={handleSearchChange}
                         filtersControl={machinesFiltersControl}
                       />
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-3">
-                      {effectiveFilteredMachines.map((m) => (
-                        <MachineListCardWithLatest
-                          key={m.id}
-                          machine={m}
-                          selected={selectedMachineId === m.id}
-                          onSelect={() => handleSelectMachine(m.id)}
-                        />
+                      {machinesWithTourSample.map((m) => (
+                        <React.Fragment key={m.id}>{renderMachineListCard(m)}</React.Fragment>
                       ))}
                       </div>
                     </div>
@@ -893,6 +1055,9 @@ const MachinesPage: React.FC = () => {
         factoryId={location.factoryId ?? undefined}
         sectionId={location.sectionId ?? undefined}
         onSuccess={() => {}}
+        tourCreateMode={tourSample.tourActive}
+        onTourFakeSaved={registerFakeMachine}
+        tourSectionId={location.sectionId ?? allSections.find((s) => s.factory_id === (location.factoryId ?? factories[0]?.id))?.id ?? null}
       />
 
       <EditMachineDialog
@@ -904,5 +1069,11 @@ const MachinesPage: React.FC = () => {
     </>
   );
 };
+
+const MachinesPage: React.FC = () => (
+  <MachineTourSnapshotProvider>
+    <MachinesPageInner />
+  </MachineTourSnapshotProvider>
+);
 
 export default MachinesPage;

@@ -9,6 +9,17 @@ export const HELP_GUIDE_TOUR_ID = {
   expenseOrders: 'expense-orders',
   /** Whole work orders tab */
   workOrders: 'work-orders',
+  /** Accounts hub + sample invoice workspace */
+  accounts: 'accounts',
+  /** Machines tab: equipment list, status, activity */
+  machines: 'machines',
+  /** Production page: sample overview, batch row, start/finish */
+  production: 'production',
+  /** Items catalog: add item, detail tabs */
+  items: 'items',
+  /** @deprecated Legacy split — cleared on accounts hub replay */
+  accountsHubList: 'accounts-hub-list',
+  accountsInvoiceDetail: 'accounts-invoice-detail',
   /** @deprecated Split tours — kept for clearing legacy seen state on replay */
   purchaseOrderList: 'purchase-order-list',
   purchaseOrderDetail: 'purchase-order-detail',
@@ -39,6 +50,10 @@ export const HELP_GUIDE_HUB_TOUR_LEGACY_IDS: Partial<
   [HELP_GUIDE_TOUR_ID.workOrders]: [
     HELP_GUIDE_TOUR_ID.workOrderList,
     HELP_GUIDE_TOUR_ID.workOrderDetail,
+  ],
+  [HELP_GUIDE_TOUR_ID.accounts]: [
+    HELP_GUIDE_TOUR_ID.accountsHubList,
+    HELP_GUIDE_TOUR_ID.accountsInvoiceDetail,
   ],
 };
 

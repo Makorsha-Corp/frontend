@@ -113,8 +113,15 @@ export const purchaseOrdersApi = createApi({
       providesTags: (result) =>
         result ? [{ type: 'PurchaseOrder', id: result.id }] : [{ type: 'PurchaseOrder', id: 'TOUR_SAMPLE' }],
     }),
-    resetPurchaseTourSample: builder.mutation<PurchaseOrder, void>({
-      query: () => ({ url: 'purchase-orders/tour-sample/reset/', method: 'POST' }),
+    resetPurchaseTourSample: builder.mutation<
+      PurchaseOrder,
+      { phase?: 'create' | 'restore' } | void
+    >({
+      query: (arg) => {
+        const phase = arg && typeof arg === 'object' && arg.phase ? arg.phase : 'restore';
+        const qs = phase === 'restore' ? '' : `?phase=${phase}`;
+        return { url: `purchase-orders/tour-sample/reset/${qs}`, method: 'POST' };
+      },
       invalidatesTags: (result) =>
         result
           ? [

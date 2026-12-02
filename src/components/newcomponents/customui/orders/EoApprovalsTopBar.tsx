@@ -52,6 +52,7 @@ const EoApprovalsTopBar: React.FC<EoApprovalsTopBarProps> = ({
   withdrawBlocked = false,
 }) => {
   const selfChipProps = {
+    actionButtonId: 'eo-approve-order-btn',
     blocked: false,
     blockedStatus: UNBLOCKED_STATUS,
     withdrawBlocked,

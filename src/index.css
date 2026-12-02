@@ -315,9 +315,9 @@ html.font-bengali-ui {
    Overlay is invisible. Path uses inline pointer-events:auto, so a stale hole
    swallows clicks on the real control (Finalize). Kill hit-testing; .driver-active *
    already blocks everything except the active element and popover. */
-.driver-overlay,
-.driver-overlay path {
-  opacity: 0 !important;
+/* Custom help-guide spotlight only — driver stage SVG draws a visible hole edge at full-modal size. */
+.driver-overlay {
+  display: none !important;
   pointer-events: none !important;
 }
 
@@ -330,10 +330,229 @@ body.driver-active #po-receive-items-btn,
 body.driver-active #po-confirm-receipt-btn,
 body.driver-active #po-receive-qty-line-0-stepper,
 body.driver-active #po-receive-qty-line-0-stepper *,
+body.driver-active [data-help-tour='purchase.tour-create.line-draft-qty'],
+body.driver-active [data-help-tour='purchase.tour-create.line-draft-qty'] *,
+body.driver-active [data-help-tour='purchase.tour-create.line-draft-price'],
+body.driver-active [data-help-tour='purchase.tour-create.line-draft-price'] *,
+body.driver-active [data-help-tour='transfer.tour-create.line-qty'],
+body.driver-active [data-help-tour='transfer.tour-create.line-qty'] *,
 body.driver-active #po-receive-qty-line-0,
 body.driver-active #po-receive-all-btn-1,
-body.driver-active #po-mark-order-complete-btn {
+body.driver-active #po-mark-order-complete-btn,
+body.driver-active #eo-approve-order-btn,
+body.driver-active #eo-mark-complete-btn,
+body.driver-active #eo-make-payment-btn,
+body.driver-active #eo-confirm-payment-btn,
+body.driver-active #ac-confirm-invoice-btn,
+body.driver-active #ac-make-payment-btn,
+body.driver-active #ac-confirm-payment-btn,
+body.driver-active #ac-confirm-payment-btn *,
+body.driver-active #mc-status-running,
+body.driver-active #mc-status-maintenance,
+body.driver-active #mc-status-running *,
+body.driver-active #mc-status-maintenance *,
+body.driver-active #prod-tour-start,
+body.driver-active #prod-tour-finish,
+body.driver-active #prod-tour-new-batch,
+body.driver-active #prod-tour-line-confirm,
+body.driver-active #prod-tour-recipe-confirm,
+body.driver-active #prod-tour-batch-confirm,
+body.driver-active #prod-tour-line-confirm *,
+body.driver-active #prod-tour-recipe-confirm *,
+body.driver-active #prod-tour-batch-confirm *,
+body.driver-active [data-help-tour='production.tour-add-line-btn'],
+body.driver-active [data-help-tour='production.tour-add-recipe'],
+body.driver-active [data-help-tour='production.tour-add-line'],
+body.driver-active [data-help-tour='production.tour-add-recipe-form'],
+body.driver-active [data-help-tour='production.tour-create-batch'],
+body.driver-active [data-help-tour='production.tour-recipe-steps'],
+body.driver-active [data-help-tour='production.tour-recipe-add-input'],
+body.driver-active [data-help-tour='production.tour-item-picker'],
+body.driver-active [data-help-tour='production.tour-item-pick-row'],
+body.driver-active [data-help-tour='production.tour-material-input-row'],
+body.driver-active [data-help-tour='production.tour-material-output-row'],
+body.driver-active [data-help-tour='production.tour-batch-path'],
+body.driver-active [data-help-tour='production.tour-recipe-steps'] *,
+body.driver-active [data-help-tour='production.tour-recipe-add-input'] *,
+body.driver-active [data-help-tour='production.tour-item-picker'] *,
+body.driver-active [data-help-tour='production.tour-item-pick-row'] *,
+body.driver-active #prod-tour-item-pick,
+body.driver-active #prod-tour-item-pick *,
+body.driver-active [data-help-tour='production.tour-material-input-row'] *,
+body.driver-active [data-help-tour='production.tour-material-output-row'] *,
+body.driver-active [data-help-tour='production.tour-batch-path'] *,
+body.driver-active #prod-tour-start *,
+body.driver-active #prod-tour-finish *,
+body.driver-active #prod-tour-new-batch *,
+body.driver-active [data-help-tour='production.tour-add-line-btn'] *,
+body.driver-active [data-help-tour='production.tour-add-recipe'] *,
+body.driver-active [data-help-tour='production.tour-add-line'] *,
+body.driver-active [data-help-tour='production.tour-add-recipe-form'] *,
+body.driver-active [data-help-tour='production.tour-create-batch'] *,
+body.driver-active [data-help-tour='machines.tour-create.submit'],
+body.driver-active [data-help-tour='machines.tour-create.name'],
+body.driver-active [data-help-tour='machines.tour-create.section'],
+body.driver-active [data-help-tour='machines.tour-create.items'],
+body.driver-active [data-help-tour='machines.tour-create.items'] *,
+body.driver-active [data-help-tour='machines.tour-create.item-select'],
+body.driver-active [data-help-tour='machines.tour-create.item-select'] *,
+body.driver-active [data-help-tour='machines.tour-create.item-qty'],
+body.driver-active [data-help-tour='machines.tour-create.item-qty'] *,
+body.driver-active [data-help-tour='machines.tour-create.item-add'],
+body.driver-active [data-help-tour='machines.tour-create.item-add'] *,
+body.driver-active #sheet-recurring,
+body.driver-active [data-help-tour='work-orders.header-recurrings'],
+body.driver-active [data-help-tour='tour.sample-row'],
+body.driver-active [data-help-tour='tour.sample-row'] * {
   pointer-events: auto !important;
+}
+
+/* Tour dock: driver.js sets .driver-active * { pointer-events: none } — keep dock above overlay and clickable. */
+.help-guide-tour-dock {
+  z-index: 1000000001;
+  pointer-events: auto !important;
+}
+
+body.driver-active .help-guide-tour-dock,
+body.driver-active .help-guide-tour-dock * {
+  pointer-events: auto !important;
+}
+
+body.driver-active .driver-active-element {
+  outline: none !important;
+}
+
+body.driver-active [role='dialog'].driver-active-element {
+  box-shadow: none !important;
+}
+
+body.driver-active [data-help-tour='purchase.tour-create.item-picker'],
+body.driver-active [data-help-tour='purchase.tour-create.item-picker'] *,
+body.driver-active [data-help-tour='transfer.tour-create.item-picker'],
+body.driver-active [data-help-tour='transfer.tour-create.item-picker'] *,
+body.driver-active [data-help-tour='transfer.tour-create.destination'],
+body.driver-active [data-help-tour='transfer.tour-create.destination'] *,
+body.driver-active [data-help-tour='work-orders.tour-create.machine-picker'],
+body.driver-active [data-help-tour='work-orders.tour-create.machine-picker'] *,
+body.driver-active [data-help-tour='transfer.tour-create.dest-machine-picker'],
+body.driver-active [data-help-tour='transfer.tour-create.dest-machine-picker'] * {
+  pointer-events: auto !important;
+  z-index: 1000000002 !important;
+}
+
+/* Radix Select/Popover portals — above driver popover, clickable during tour */
+body.driver-active [data-radix-select-content],
+body.driver-active [data-radix-select-content] *,
+body.driver-active [data-radix-popper-content-wrapper],
+body.driver-active [data-radix-popper-content-wrapper] * {
+  pointer-events: auto !important;
+  z-index: 1000000002 !important;
+}
+
+/* PO create line draft — tour spotlight: soft ring, not double primary halo */
+body.driver-active input[data-help-tour='purchase.tour-create.line-draft-qty'],
+body.driver-active input[data-help-tour='purchase.tour-create.line-draft-price'],
+body.driver-active input[data-help-tour='expense.tour-create.line-desc'],
+body.driver-active input[data-help-tour='expense.tour-create.line-qty'],
+body.driver-active input[data-help-tour='expense.tour-create.line-price'],
+body.driver-active input[data-help-tour='expense.tour-template.line-desc'],
+body.driver-active input[data-help-tour='expense.tour-template.line-price'] {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+body.driver-active [data-help-tour='purchase.tour-create.line-draft-qty'].driver-active-element,
+body.driver-active [data-help-tour='purchase.tour-create.line-draft-price'].driver-active-element,
+body.driver-active [data-help-tour='transfer.tour-create.line-qty'].driver-active-element,
+body.driver-active input[data-help-tour='expense.tour-create.line-desc'].driver-active-element,
+body.driver-active input[data-help-tour='expense.tour-create.line-qty'].driver-active-element,
+body.driver-active input[data-help-tour='expense.tour-create.line-price'].driver-active-element,
+body.driver-active input[data-help-tour='expense.tour-template.line-desc'].driver-active-element,
+body.driver-active input[data-help-tour='expense.tour-template.line-price'].driver-active-element {
+  box-shadow: 0 0 0 2px hsl(var(--primary) / 0.38);
+  outline: none !important;
+}
+
+body.driver-active button[data-help-tour='purchase.tour-create.select-item'].driver-active-element {
+  box-shadow: 0 0 0 2px hsl(var(--primary) / 0.38);
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+body.driver-active [data-help-tour='expense.tour-template.line-qty-inc'].driver-active-element,
+body.driver-active [data-help-tour='expense.tour-template.line-add'].driver-active-element,
+body.driver-active [data-help-tour='expense.tour-template.line-add'] .driver-active-element {
+  box-shadow: 0 0 0 2px hsl(var(--primary) / 0.38);
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+/* Transfer create tour selects — strip Tailwind rings; one soft halo when driver stages the trigger */
+body.driver-active .help-guide-tour-select {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+body.driver-active .help-guide-tour-select:focus,
+body.driver-active .help-guide-tour-select:focus-visible,
+body.driver-active .help-guide-tour-select[data-state='open'] {
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+}
+
+body.driver-active .help-guide-tour-select:not(.driver-active-element)[data-state='open'] {
+  box-shadow: none;
+  outline: none;
+}
+
+body.driver-active .help-guide-tour-select.driver-active-element,
+body.driver-active [data-help-tour='transfer.tour-create.source-type'].driver-active-element,
+body.driver-active [data-help-tour='transfer.tour-create.source'].driver-active-element,
+body.driver-active [data-help-tour='transfer.tour-create.dest-type'].driver-active-element,
+body.driver-active [data-help-tour='transfer.tour-create.select-item'] .help-guide-tour-field.driver-active-element,
+body.driver-active [data-help-tour='transfer.tour-create.select-item'].driver-active-element .help-guide-tour-field {
+  box-shadow:
+    0 0 0 2px hsl(var(--primary) / 0.55),
+    0 0 0 4px hsl(var(--primary) / 0.14) !important;
+  outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+}
+
+body.driver-active .help-guide-tour-field {
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+body.driver-active [data-help-tour='transfer.tour-create.destination'].driver-active-element,
+body.driver-active .help-guide-tour-field.driver-active-element {
+  box-shadow:
+    0 0 0 2px hsl(var(--primary) / 0.55),
+    0 0 0 4px hsl(var(--primary) / 0.14) !important;
+  outline: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+}
+
+/* Transfer tour: guided row in open Select (inset ring matches trigger halo) */
+body.driver-active .help-guide-tour-select-content [data-tour-suggested-option='true'],
+body.driver-active [data-radix-select-content].help-guide-tour-select-content [data-tour-suggested-option='true'],
+body.driver-active .help-guide-tour-select-content .tour-suggested-select-option,
+body.driver-active [data-radix-select-content] .tour-suggested-select-option {
+  background: hsl(var(--primary) / 0.11) !important;
+  color: hsl(var(--foreground));
+  font-weight: 500;
+  box-shadow:
+    inset 0 0 0 2px hsl(var(--primary) / 0.52),
+    inset 4px 0 0 hsl(var(--primary) / 0.78);
+}
+
+body.driver-active .help-guide-tour-select-content [data-tour-suggested-option='true'][data-highlighted],
+body.driver-active [data-radix-select-content] .tour-suggested-select-option[data-highlighted] {
+  background: hsl(var(--primary) / 0.2) !important;
+  box-shadow:
+    inset 0 0 0 2px hsl(var(--primary) / 0.65),
+    inset 4px 0 0 hsl(var(--primary) / 0.9);
 }
 
 .help-guide-dim {
@@ -343,6 +562,14 @@ body.driver-active #po-mark-order-complete-btn {
 
 .help-guide-lit {
   filter: brightness(1.06);
+}
+
+/* Item picker (and similar): no floating tour card — use the real modal only. */
+body.help-guide-hide-driver-popover .driver-popover,
+body.help-guide-hide-driver-popover #driver-popover-content {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 /* In-app help guides (driver.js) — match ERP popover tokens */
@@ -370,26 +597,34 @@ body.driver-active #po-mark-order-complete-btn {
 }
 
 .help-guide-popover .driver-popover-close-btn {
-  color: hsl(var(--muted-foreground));
-  border-radius: calc(var(--radius) - 2px);
-  transition: color 0.15s, background-color 0.15s;
-}
-
-.help-guide-popover .driver-popover-close-btn:hover,
-.help-guide-popover .driver-popover-close-btn:focus-visible {
-  color: hsl(var(--foreground));
-  background: hsl(var(--muted) / 0.5);
+  display: none !important;
 }
 
 .help-guide-popover .driver-popover-footer {
-  margin-top: 1rem;
-  gap: 0.75rem;
+  display: flex !important;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid hsl(var(--border));
 }
 
-.help-guide-popover .driver-popover-navigation-btns {
+.help-guide-popover-footer-row {
+  display: grid;
+  grid-template-columns: minmax(0, auto) 1fr minmax(0, auto);
+  align-items: center;
+  width: 100%;
   gap: 0.5rem;
 }
 
+.help-guide-popover-footer-row--closeOnly {
+  grid-template-columns: minmax(0, auto) 1fr;
+}
+
+.help-guide-popover .driver-popover-progress-text {
+  text-align: center;
+  justify-self: center;
+}
+
+.help-guide-popover-footer-row button,
 .help-guide-popover .driver-popover-navigation-btns button,
 .help-guide-popover .driver-popover-footer .driver-popover-footer-btn {
   all: unset;
@@ -412,30 +647,30 @@ body.driver-active #po-mark-order-complete-btn {
     opacity 0.15s ease;
 }
 
-.help-guide-popover .driver-popover-navigation-btns button + button {
-  margin-left: 0;
-}
-
-.help-guide-popover .driver-popover-navigation-btns button:first-child {
+.help-guide-popover-footer-close {
   border: 1px solid hsl(var(--input));
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
 }
 
-.help-guide-popover .driver-popover-navigation-btns button:first-child:hover:not(.driver-popover-btn-disabled),
-.help-guide-popover .driver-popover-navigation-btns button:first-child:focus-visible:not(.driver-popover-btn-disabled) {
+.help-guide-popover-footer-close:hover:not(.driver-popover-btn-disabled),
+.help-guide-popover-footer-close:focus-visible:not(.driver-popover-btn-disabled) {
   background-color: hsl(var(--accent));
   color: hsl(var(--accent-foreground));
 }
 
-.help-guide-popover .driver-popover-navigation-btns button:last-child {
+.help-guide-popover-footer-row .driver-popover-next-btn,
+.help-guide-popover-footer-row button:last-child {
   border: 1px solid transparent;
   background-color: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
+  justify-self: end;
 }
 
-.help-guide-popover .driver-popover-navigation-btns button:last-child:hover:not(.driver-popover-btn-disabled),
-.help-guide-popover .driver-popover-navigation-btns button:last-child:focus-visible:not(.driver-popover-btn-disabled) {
+.help-guide-popover-footer-row .driver-popover-next-btn:hover:not(.driver-popover-btn-disabled),
+.help-guide-popover-footer-row .driver-popover-next-btn:focus-visible:not(.driver-popover-btn-disabled),
+.help-guide-popover-footer-row button:last-child:hover:not(.driver-popover-btn-disabled),
+.help-guide-popover-footer-row button:last-child:focus-visible:not(.driver-popover-btn-disabled) {
   background-color: hsl(var(--primary-hover));
 }
 

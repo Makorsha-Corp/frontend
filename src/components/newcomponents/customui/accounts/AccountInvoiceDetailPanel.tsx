@@ -10,7 +10,7 @@ import {
   useRevertInvoiceToDraftMutation,
 } from '@/features/accountInvoices/accountInvoicesApi';
 import { useGetInvoicePaymentsByInvoiceQuery } from '@/features/invoicePayments/invoicePaymentsApi';
-import type { AccountInvoice } from '@/types/accountInvoice';
+import type { AccountInvoice, InvoiceEvent } from '@/types/accountInvoice';
 import AccountInvoiceSummaryCard, {
   INVOICE_DETAIL_SECTION_SHELL,
 } from './AccountInvoiceSummaryCard';
@@ -24,28 +24,55 @@ import OrderDetailsSummary from '@/components/newcomponents/customui/orders/Orde
 import BlockedActionButton from '@/components/newcomponents/customui/BlockedActionButton';
 import { canVoidPoInvoice } from '@/components/newcomponents/customui/accounts/invoiceVoidRules';
 import { appToast } from '@/lib/appToast';
+import { isTourSnapshotInvoiceId } from '@/features/helpGuides/tourRecordPayment';
+import {
+  HELP_GUIDE_AC_TOUR_ACTION_EVENT,
+  type HelpGuideAcTourAction,
+} from '@/features/helpGuides/helpGuideSession';
+import type { InvoicePayment } from '@/types/invoicePayment';
 
 export interface AccountInvoiceDetailPanelProps {
   invoiceId: number;
   invoice?: AccountInvoice;
   linkedOrderNumber?: string | null;
   showOrderSummary?: boolean;
+  tourEvents?: InvoiceEvent[];
+  tourPayments?: InvoicePayment[];
+  confirmButtonId?: string;
+  makePaymentButtonId?: string;
+  confirmPaymentButtonId?: string;
+  paymentOpen?: boolean;
+  onPaymentOpenChange?: (open: boolean) => void;
+  onTourConfirmPayment?: () => void;
 }
 
 const AccountInvoiceDetailPanel: React.FC<AccountInvoiceDetailPanelProps> = ({
   invoiceId,
   invoice: invoiceProp,
   linkedOrderNumber = null,
+  tourEvents,
+  tourPayments,
+  confirmButtonId,
+  makePaymentButtonId,
+  confirmPaymentButtonId,
+  paymentOpen,
+  onPaymentOpenChange,
+  onTourConfirmPayment,
 }) => {
-  const { data: fetchedInvoice, isLoading, isError } = useGetAccountInvoiceByIdQuery(invoiceId);
+  const isTourInvoice = isTourSnapshotInvoiceId(invoiceId);
+  const { data: fetchedInvoice, isLoading, isError } = useGetAccountInvoiceByIdQuery(invoiceId, {
+    skip: isTourInvoice,
+  });
   const invoice = fetchedInvoice ?? invoiceProp;
 
-  const { data: events = [] } = useGetInvoiceEventsQuery(invoiceId);
+  const { data: fetchedEvents = [] } = useGetInvoiceEventsQuery(invoiceId, { skip: isTourInvoice });
+  const events = tourEvents ?? fetchedEvents;
 
   const { data: paymentsForCount = [] } = useGetInvoicePaymentsByInvoiceQuery(
     { invoice_id: invoiceId, skip: 0, limit: 100 },
-    { skip: !invoiceId }
+    { skip: !invoiceId || isTourInvoice },
   );
+  const paymentsList = isTourInvoice ? (tourPayments ?? []) : paymentsForCount;
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
@@ -54,7 +81,16 @@ const AccountInvoiceDetailPanel: React.FC<AccountInvoiceDetailPanelProps> = ({
   const [voidInvoice, { isLoading: isVoiding }] = useVoidAccountInvoiceMutation();
   const [revertToDraft, { isLoading: isReverting }] = useRevertInvoiceToDraftMutation();
 
+  const dispatchTourAction = (action: HelpGuideAcTourAction) => {
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_AC_TOUR_ACTION_EVENT, { detail: action }));
+  };
+
   const handleConfirm = async () => {
+    if (isTourInvoice) {
+      setConfirmOpen(false);
+      dispatchTourAction('confirm');
+      return;
+    }
     try {
       await confirmInvoice(invoiceId).unwrap();
       appToast.success('Invoice confirmed — payments can now be recorded.');
@@ -92,7 +128,7 @@ const AccountInvoiceDetailPanel: React.FC<AccountInvoiceDetailPanelProps> = ({
     }
   };
 
-  const activePaymentCount = paymentsForCount.filter((p) => !p.is_voided).length;
+  const activePaymentCount = paymentsList.filter((p) => !p.is_voided).length;
 
   const voidedByName = useMemo(() => {
     const voidEvents = events.filter((e) => e.event_type === 'voided');
@@ -153,6 +189,7 @@ const AccountInvoiceDetailPanel: React.FC<AccountInvoiceDetailPanelProps> = ({
 
       {isDraft && (
         <div
+          data-help-tour={isTourInvoice ? 'accounts.invoice-draft-confirm' : undefined}
           className={`${INVOICE_DETAIL_SECTION_SHELL} px-4 py-3 flex items-center justify-between gap-4`}
         >
           <div className="min-w-0">
@@ -162,9 +199,16 @@ const AccountInvoiceDetailPanel: React.FC<AccountInvoiceDetailPanelProps> = ({
             </p>
           </div>
           <Button
+            id={confirmButtonId}
             size="sm"
             className="shrink-0 bg-green-600 hover:bg-green-700 text-white"
-            onClick={() => setConfirmOpen(true)}
+            onClick={() => {
+              if (isTourInvoice) {
+                dispatchTourAction('confirm');
+                return;
+              }
+              setConfirmOpen(true);
+            }}
           >
             <CheckCircle2 className="mr-1.5 h-4 w-4" />
             Confirm Invoice
@@ -196,7 +240,20 @@ const AccountInvoiceDetailPanel: React.FC<AccountInvoiceDetailPanelProps> = ({
 
       <InvoiceItemsTable invoiceId={invoiceId} />
 
-      <AccountInvoicePaymentsSection invoice={invoice} />
+      <div data-help-tour={isTourInvoice ? 'accounts.invoice-payments' : undefined}>
+      <AccountInvoicePaymentsSection
+        invoice={invoice}
+        makePaymentButtonId={makePaymentButtonId}
+        confirmPaymentButtonId={confirmPaymentButtonId}
+        paymentOpen={paymentOpen}
+        onPaymentOpenChange={onPaymentOpenChange}
+        tourPayments={tourPayments}
+        onTourPaymentSubmit={onTourConfirmPayment}
+        onTourMakePaymentClick={
+          isTourInvoice ? () => dispatchTourAction('open_payment') : undefined
+        }
+      />
+      </div>
 
       {(isFinalized || canRevertToDraft) && (
         <div className="flex flex-wrap justify-end gap-2 pt-1">

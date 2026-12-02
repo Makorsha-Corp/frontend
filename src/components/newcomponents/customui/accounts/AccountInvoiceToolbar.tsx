@@ -34,6 +34,8 @@ export interface AccountInvoiceToolbarProps {
   activeFilterCount: number;
   onClearFilters: () => void;
   className?: string;
+  /** Help-guide spotlight target (e.g. accounts tour). */
+  dataHelpTour?: string;
 }
 
 const AccountInvoiceToolbar: React.FC<AccountInvoiceToolbarProps> = ({
@@ -62,12 +64,14 @@ const AccountInvoiceToolbar: React.FC<AccountInvoiceToolbarProps> = ({
   activeFilterCount,
   onClearFilters,
   className,
+  dataHelpTour,
 }) => {
   const primaryTag = accountTags[0];
 
   return (
     <div
       id="account-invoice-toolbar"
+      data-help-tour={dataHelpTour}
       className={cn(
         'shrink-0 border-b border-border bg-card/50 px-4 py-3',
         className

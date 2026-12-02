@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormatDateFromApi } from '@/hooks/useFormatDateFromApi';
 import { useSearchParams } from 'react-router-dom';
 import ExpenseOrdersPageHeader from '@/components/newcomponents/customui/orders/ExpenseOrdersPageHeader';
@@ -15,8 +15,29 @@ import { useGetAccountsQuery } from '@/features/accounts/accountsApi';
 import type { ExpenseOrder } from '@/types/expenseOrder';
 import { LayoutTemplate } from 'lucide-react';
 import { appToast } from '@/lib/appToast';
-import AddExpenseOrderDialog from '@/components/newcomponents/customui/orders/AddExpenseOrderDialog';
+import AddExpenseOrderDialog, {
+  type ExpenseTourCreateConfig,
+} from '@/components/newcomponents/customui/orders/AddExpenseOrderDialog';
+import { useGetFactoriesQuery } from '@/features/factories/factoriesApi';
+import { resolveTourFactory } from '@/features/helpGuides/expenseTourCreateSeed';
+import {
+  ExpenseTourSnapshotProvider,
+  useExpenseTourSnapshot,
+} from '@/features/helpGuides/expenseTourSnapshot';
+import {
+  EXPENSE_TOUR_ORDER_ID,
+  EXPENSE_TOUR_TEMPLATE_ID,
+  EXPENSE_TOUR_TEMPLATE_NAME,
+  isExpenseTourSnapshotOrderId,
+} from '@/features/helpGuides/expenseTourSnapshotModel';
+import {
+  buildExpenseTourCreateConfig,
+  buildExpenseTourTemplateCreateConfig,
+  resolveTourExpenseAccount,
+} from '@/features/helpGuides/expenseTourSnapshotSeed';
+import { useAppSelector } from '@/app/hooks';
 import ManageExpenseTemplatesDialog from '@/components/newcomponents/customui/orders/ManageExpenseTemplatesDialog';
+import type { ExpenseTourTemplateCreateConfig } from '@/components/newcomponents/customui/orders/CreateEditExpenseTemplateDialog';
 import ExpenseOrderDetailPanel from '@/components/newcomponents/customui/orders/ExpenseOrderDetailPanel';
 import ExpenseOrdersOverviewPanel from '@/components/newcomponents/customui/orders/ExpenseOrdersOverviewPanel';
 import ExpenseOrderNavigatorPanel from '@/components/newcomponents/customui/orders/ExpenseOrderNavigatorPanel';
@@ -29,11 +50,14 @@ import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
 import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
 import {
   useCloseFiltersOnTourEvent,
+  useOpenCreateExpenseOnTourEvent,
+  useOpenManageExpenseTemplatesOnTourEvent,
+  useCloseManageExpenseTemplatesOnTourEvent,
+  useCloseCreateExpenseOnTourEvent,
   useOpenFiltersOnTourEvent,
-  useResetSelectionWhenTourStarts,
   useTourSampleDetail,
 } from '@/features/helpGuides/useTourPreview';
-import ExpenseOrderTourSampleDetail from '@/components/newcomponents/customui/helpGuides/ExpenseOrderTourSampleDetail';
+import { setPostTourSampleExplore } from '@/features/helpGuides/helpGuideSession';
 import {
   clearExpenseOrderFilterParams,
   hasActiveListFilters,
@@ -53,10 +77,11 @@ import { useOrderHubPageClamp } from './useOrderHubPageClamp';
 import OrderHubOffPageSelectionBanner from '@/components/newcomponents/customui/orders/OrderHubOffPageSelectionBanner';
 import { isOrderSelectedOffFilteredPage } from './orderHubSelection';
 
-const ExpenseOrdersPage: React.FC = () => {
+const ExpenseOrdersPageContent: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [tourCreateOpen, setTourCreateOpen] = useState(false);
   const [manageTemplatesOpen, setManageTemplatesOpen] = useState(false);
   const [filtersPopoverOpen, setFiltersPopoverOpen] = useState(() =>
     hasActiveListFilters(new URLSearchParams(window.location.search), 'expense'),
@@ -66,6 +91,10 @@ const ExpenseOrdersPage: React.FC = () => {
   const { data: accounts = [] } = useGetAccountsQuery({
     skip: 0,
     limit: API_LIMITS.ACCOUNTS_LIST_MAX,
+  });
+  const { data: factories = [] } = useGetFactoriesQuery({
+    skip: 0,
+    limit: API_LIMITS.STRICT_100,
   });
   const [deleteOrder] = useDeleteExpenseOrderMutation();
 
@@ -194,12 +223,81 @@ const ExpenseOrdersPage: React.FC = () => {
   });
 
   const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.expenseOrders]);
+  const {
+    state: tourSnapshot,
+    seed: seedTourSnapshot,
+    clear: clearTourSnapshot,
+  } = useExpenseTourSnapshot();
+  const { workspace, user } = useAppSelector((s) => s.auth);
+  const tourWasActiveRef = useRef(false);
+  const sampleOpenWasRef = useRef(false);
+
+  const tourAccount = useMemo(() => resolveTourExpenseAccount(accounts), [accounts]);
+  const tourFactory = useMemo(() => resolveTourFactory(factories), [factories]);
+
+  const seedSnapshotIfNeeded = useCallback(() => {
+    if (tourSnapshot.active) return;
+    if (workspace?.id == null || user?.id == null) return;
+    if (tourAccount == null || tourFactory == null) return;
+    seedTourSnapshot({
+      workspaceId: workspace.id,
+      userId: user.id,
+      userName: user.name ?? user.email ?? null,
+      accountId: tourAccount.id,
+      factoryId: tourFactory.id,
+    });
+  }, [tourSnapshot.active, workspace?.id, user, tourAccount, tourFactory, seedTourSnapshot]);
+  useOpenCreateExpenseOnTourEvent(setTourCreateOpen);
+  useOpenManageExpenseTemplatesOnTourEvent(setManageTemplatesOpen);
+  useCloseManageExpenseTemplatesOnTourEvent(setManageTemplatesOpen);
+  useCloseCreateExpenseOnTourEvent(setTourCreateOpen, setIsAddOpen);
+
+  const tourCreateConfig = useMemo((): ExpenseTourCreateConfig | null => {
+    if (!tourSample.tourActive || workspace?.id == null) return null;
+    if (tourAccount == null || tourFactory == null) return null;
+    return buildExpenseTourCreateConfig({
+      workspaceId: workspace.id,
+      accountId: tourAccount.id,
+      factoryId: tourFactory.id,
+    });
+  }, [tourSample.tourActive, workspace?.id, tourAccount, tourFactory]);
+
+  const tourTemplateCreateConfig = useMemo((): ExpenseTourTemplateCreateConfig | null => {
+    if (!tourSample.tourActive || tourAccount == null || tourFactory == null) return null;
+    return buildExpenseTourTemplateCreateConfig({
+      accountId: tourAccount.id,
+      factoryId: tourFactory.id,
+    });
+  }, [tourSample.tourActive, tourAccount, tourFactory]);
+
+  const showSnapshotDetail = tourSample.sampleOpen && tourSnapshot.active;
+  const snapshotOrder = showSnapshotDetail ? tourSnapshot.order : null;
+  const detailOrder = snapshotOrder ?? selectedOrder;
+
+  const openAddExpense = useCallback(() => {
+    if (tourSample.tourActive) {
+      setTourCreateOpen(true);
+      return;
+    }
+    setIsAddOpen(true);
+  }, [tourSample.tourActive]);
+
+  useEffect(() => {
+    if (!tourSample.tourActive) {
+      setFiltersPopoverOpen(false);
+      setTourCreateOpen(false);
+      setIsAddOpen(false);
+      setManageTemplatesOpen(false);
+    }
+  }, [tourSample.tourActive]);
   useOpenFiltersOnTourEvent('eo-filters-bar', setFiltersPopoverOpen);
   useCloseFiltersOnTourEvent('eo-filters-bar', setFiltersPopoverOpen);
 
   const selectedOrderFromUrl = searchParams.get('orderId');
 
   useEffect(() => {
+    if (tourSample.tourActive) return;
+
     if (!selectedOrderFromUrl) return;
     const parsed = Number(selectedOrderFromUrl);
     if (Number.isNaN(parsed)) {
@@ -213,8 +311,23 @@ const ExpenseOrdersPage: React.FC = () => {
       );
       return;
     }
+    if (
+      !tourSample.tourActive &&
+      !tourSample.postTourExplore &&
+      parsed === EXPENSE_TOUR_ORDER_ID
+    ) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('orderId');
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
     setSelectedOrderId(parsed);
-  }, [selectedOrderFromUrl, setSearchParams]);
+  }, [selectedOrderFromUrl, setSearchParams, tourSample.tourActive, tourSample.postTourExplore]);
 
   useEffect(() => {
     if (selectedOrderId == null || selectedFromList != null || !selectedByIdError) return;
@@ -229,27 +342,140 @@ const ExpenseOrdersPage: React.FC = () => {
     );
   }, [selectedOrderId, selectedFromList, selectedByIdError, setSearchParams]);
 
-  const setSelectedOrder = (orderId: number | null) => {
-    setSelectedOrderId(orderId);
-    if (orderId == null) {
+  const setSelectedOrder = useCallback(
+    (orderId: number | null) => {
+      setSelectedOrderId(orderId);
+      if (orderId == null) {
+        setSearchParams((prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('orderId');
+          return next;
+        });
+        return;
+      }
       setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('orderId', String(orderId));
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
+
+  const exitPostTourSampleExplore = useCallback(() => {
+    setPostTourSampleExplore(false);
+    tourSample.closeSample();
+    clearTourSnapshot();
+  }, [clearTourSnapshot, tourSample]);
+
+  const postTourExploreToastShownRef = useRef(false);
+
+  useEffect(() => {
+    if (!tourSample.postTourExplore) {
+      postTourExploreToastShownRef.current = false;
+      return;
+    }
+    if (postTourExploreToastShownRef.current) return;
+    postTourExploreToastShownRef.current = true;
+    appToast.success('Tour complete — explore the sample expense. Use Back when you are done.');
+  }, [tourSample.postTourExplore]);
+
+  useEffect(() => {
+    const active = tourSample.tourActive;
+    if (active === tourWasActiveRef.current) return;
+    tourWasActiveRef.current = active;
+
+    if (active) {
+      setPostTourSampleExplore(false);
+      tourSample.closeSample();
+      sampleOpenWasRef.current = false;
+      clearTourSnapshot();
+      setSelectedOrderId(null);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('orderId');
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+
+    if (tourSample.postTourExplore) {
+      setTourCreateOpen(false);
+      setIsAddOpen(false);
+      setManageTemplatesOpen(false);
+      if (typeof document !== 'undefined') {
+        requestAnimationFrame(() => {
+          const el = document.activeElement;
+          if (el instanceof HTMLElement) el.blur();
+        });
+      }
+      return;
+    }
+
+    setTourCreateOpen(false);
+    setIsAddOpen(false);
+    setManageTemplatesOpen(false);
+    tourSample.closeSample();
+    sampleOpenWasRef.current = false;
+    clearTourSnapshot();
+    setSelectedOrderId(null);
+    setSearchParams(
+      (prev) => {
         const next = new URLSearchParams(prev);
         next.delete('orderId');
         return next;
+      },
+      { replace: true },
+    );
+    if (typeof document !== 'undefined') {
+      requestAnimationFrame(() => {
+        const el = document.activeElement;
+        if (el instanceof HTMLElement) el.blur();
       });
+    }
+  }, [tourSample, clearTourSnapshot, setSearchParams]);
+
+  useEffect(() => {
+    if (tourSample.tourActive || tourSample.postTourExplore) return;
+    if (!isExpenseTourSnapshotOrderId(selectedOrderId)) return;
+    setSelectedOrderId(null);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('orderId');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [tourSample.tourActive, tourSample.postTourExplore, selectedOrderId, setSearchParams]);
+
+  useEffect(() => {
+    if (!tourSample.postTourExplore) return;
+    if (!tourSnapshot.active) return;
+    if (selectedOrderId != null) exitPostTourSampleExplore();
+  }, [tourSample.postTourExplore, selectedOrderId, tourSnapshot.active, exitPostTourSampleExplore]);
+
+  useEffect(() => {
+    if (!tourSample.sampleOpen) {
+      sampleOpenWasRef.current = false;
       return;
     }
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('orderId', String(orderId));
-      return next;
-    });
-  };
+    const wasOpen = sampleOpenWasRef.current;
+    sampleOpenWasRef.current = true;
+    if (wasOpen) return;
+    seedSnapshotIfNeeded();
+  }, [tourSample.sampleOpen, seedSnapshotIfNeeded]);
 
-  useResetSelectionWhenTourStarts(tourSample.tourActive, () => {
+  const closeSnapshotDetail = useCallback(() => {
+    clearTourSnapshot();
     tourSample.closeSample();
-    setSelectedOrder(null);
-  });
+    if (tourSample.postTourExplore) {
+      setPostTourSampleExplore(false);
+    }
+  }, [clearTourSnapshot, tourSample]);
 
   const formatCurrency = (v: number | null | undefined) =>
     v != null
@@ -319,11 +545,14 @@ const ExpenseOrdersPage: React.FC = () => {
     <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <ExpenseOrdersPageHeader
-          selectedOrderNumber={selectedOrder?.expense_number ?? null}
-          onClearSelection={() => setSelectedOrder(null)}
+          selectedOrderNumber={detailOrder?.expense_number ?? null}
+          onClearSelection={() => {
+            if (showSnapshotDetail) closeSnapshotDetail();
+            else setSelectedOrder(null);
+          }}
           searchInput={searchInput}
           onSearchInputChange={setSearchInput}
-          onAdd={() => setIsAddOpen(true)}
+          onAdd={openAddExpense}
           headerToolbarLeading={manageTemplatesButton}
           headerToolbarExtras={
             <ExpenseOrderHeaderFilters
@@ -355,7 +584,7 @@ const ExpenseOrdersPage: React.FC = () => {
         <div className="flex-1 min-h-0 flex overflow-hidden bg-background">
           <ExpenseOrderNavigatorPanel
             className={cn(
-              (selectedOrder || tourSample.sampleOpen) && 'max-lg:hidden',
+              (detailOrder != null || tourSample.sampleOpen) && 'max-lg:hidden',
               !isLgScreen && 'flex-1 border-r-0',
             )}
             orders={orders}
@@ -365,7 +594,9 @@ const ExpenseOrdersPage: React.FC = () => {
             onPageChange={(page) => commitExpenseFilters({ page })}
             selectedOrderId={selectedOrderId}
             offPageSelectedLabel={
-              isOffFilteredPage && selectedOrder ? selectedOrder.expense_number : null
+              isOffFilteredPage && selectedOrder && !selectedOrder.is_tour_sample
+                ? selectedOrder.expense_number
+                : null
             }
             isLoading={isLoading}
             hasActiveFilters={hasActiveFilters}
@@ -375,18 +606,21 @@ const ExpenseOrdersPage: React.FC = () => {
             }
             emptyHintNoOpen={!showCompleteOrders && !hasActiveFilters}
             onSelectOrder={(id) => {
+              if (tourSample.postTourExplore) exitPostTourSampleExplore();
               tourSample.closeSample();
               setSelectedOrder(id);
             }}
-            showSample={tourSample.tourActive}
+            showSample={tourSample.tourActive || tourSample.postTourExplore}
+            showTourSampleRow={tourSample.postTourExplore}
             hideRealOrders={tourSample.tourActive}
-            sampleSelected={tourSample.sampleOpen}
+            sampleSelected={showSnapshotDetail}
             onSelectSample={() => {
               setSelectedOrder(null);
+              seedSnapshotIfNeeded();
               tourSample.openSample();
             }}
             onDeleteOrder={handleDelete}
-            onAddOrder={() => setIsAddOpen(true)}
+            onAddOrder={openAddExpense}
             accountName={accountName}
             formatCurrency={formatCurrency}
             formatDate={formatDate}
@@ -395,21 +629,22 @@ const ExpenseOrdersPage: React.FC = () => {
           <div
             className={cn(
               'flex-1 min-w-0 min-h-0 overflow-hidden',
-              !selectedOrder && !tourSample.sampleOpen && 'max-lg:hidden',
+              !detailOrder && !tourSample.sampleOpen && 'max-lg:hidden',
             )}
           >
-            {tourSample.sampleOpen ? (
-              <ExpenseOrderTourSampleDetail />
-            ) : selectedOrder ? (
+            {detailOrder ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                {isOffFilteredPage ? (
+                {isOffFilteredPage && selectedOrder && !selectedOrder.is_tour_sample ? (
                   <OrderHubOffPageSelectionBanner orderLabel={selectedOrder.expense_number} />
                 ) : null}
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <ExpenseOrderDetailPanel
-                    order={selectedOrder}
-                    onClose={() => setSelectedOrder(null)}
-                    skipOrderRefetch={selectedFromList != null}
+                    order={detailOrder}
+                    onClose={() => {
+                      if (showSnapshotDetail) closeSnapshotDetail();
+                      else setSelectedOrder(null);
+                    }}
+                    skipOrderRefetch={showSnapshotDetail || selectedFromList != null}
                     showCompleteOrders={showCompleteOrders}
                   />
                 </div>
@@ -422,6 +657,7 @@ const ExpenseOrdersPage: React.FC = () => {
                 formatCurrency={formatCurrency}
                 hideOrderLists={tourSample.tourActive}
                 onSelectOrder={(id) => {
+                  if (tourSample.postTourExplore) exitPostTourSampleExplore();
                   tourSample.closeSample();
                   setSelectedOrder(id);
                 }}
@@ -433,17 +669,49 @@ const ExpenseOrdersPage: React.FC = () => {
       </div>
 
       <AddExpenseOrderDialog
-        open={isAddOpen}
-        onOpenChange={setIsAddOpen}
+        open={isAddOpen || tourCreateOpen}
+        onOpenChange={(next) => {
+          if (tourCreateOpen) setTourCreateOpen(next);
+          else setIsAddOpen(next);
+        }}
+        tourCreateConfig={tourCreateOpen ? tourCreateConfig : null}
         onSuccess={(order) => {
-          setSelectedOrder(order.id);
           setIsAddOpen(false);
+          setTourCreateOpen(false);
+          if (!isExpenseTourSnapshotOrderId(order.id)) {
+            setSelectedOrder(order.id);
+          }
         }}
       />
 
-      <ManageExpenseTemplatesDialog open={manageTemplatesOpen} onOpenChange={setManageTemplatesOpen} />
+      <ManageExpenseTemplatesDialog
+        open={manageTemplatesOpen}
+        onOpenChange={setManageTemplatesOpen}
+        tourManageMode={tourSample.tourActive}
+        tourTemplatePreview={
+          tourSample.tourActive && tourAccount != null && tourFactory != null
+            ? {
+                id: EXPENSE_TOUR_TEMPLATE_ID,
+                template_name: EXPENSE_TOUR_TEMPLATE_NAME,
+                description: tourTemplateCreateConfig?.description ?? null,
+                account_id: tourAccount.id,
+                expense_category: 'factory',
+                cost_center_id: tourFactory.id,
+                is_recurring: false,
+                is_active: true,
+              }
+            : null
+        }
+        tourCreateConfig={tourTemplateCreateConfig}
+      />
     </>
   );
 };
+
+const ExpenseOrdersPage: React.FC = () => (
+  <ExpenseTourSnapshotProvider>
+    <ExpenseOrdersPageContent />
+  </ExpenseTourSnapshotProvider>
+);
 
 export default ExpenseOrdersPage;

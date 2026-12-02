@@ -1,5 +1,5 @@
-import type { DriveStep } from 'driver.js';
-import { HELP_GUIDE_TOUR_ID, type HelpGuideTourId } from '@/features/helpGuides/helpGuideTourIds';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import type { HelpGuideTourDefinition } from '@/features/helpGuides/helpGuideTourRegistry';
 import {
   expenseOrdersSteps,
   ordersOverviewSteps,
@@ -8,21 +8,7 @@ import {
   workOrdersSteps,
 } from '@/features/helpGuides/tours/orders/ordersTourSteps';
 
-export type OrdersHelpGuideTourDefinition = {
-  id: HelpGuideTourId;
-  title: string;
-  linearIssueId: string;
-  steps: DriveStep[];
-  /** Exact pathname (e.g. /orders) — use instead of pathPrefix when needed. */
-  exactPath?: string;
-  /** Pathname prefix where this tour is meant to run (after prepare). */
-  pathPrefix?: string;
-  /** Optional search params that must match (subset). */
-  requiredSearch?: Record<string, string>;
-  prepareNavigate?: { pathname: string; search?: string };
-};
-
-export const ORDERS_HELP_GUIDE_TOURS: OrdersHelpGuideTourDefinition[] = [
+export const ORDERS_HELP_GUIDE_TOURS: HelpGuideTourDefinition[] = [
   {
     id: HELP_GUIDE_TOUR_ID.ordersOverview,
     title: 'Walk orders overview',
@@ -66,6 +52,6 @@ export const ORDERS_HELP_GUIDE_TOURS: OrdersHelpGuideTourDefinition[] = [
   },
 ];
 
-export function getOrdersHelpGuideTour(id: HelpGuideTourId): OrdersHelpGuideTourDefinition | undefined {
+export function getOrdersHelpGuideTour(id: (typeof HELP_GUIDE_TOUR_ID)[keyof typeof HELP_GUIDE_TOUR_ID]) {
   return ORDERS_HELP_GUIDE_TOURS.find((t) => t.id === id);
 }

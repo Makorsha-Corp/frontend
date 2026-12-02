@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFormatDateFromApi } from '@/hooks/useFormatDateFromApi';
 import { appToast } from '@/lib/appToast';
 import { Button } from '@/components/ui/button';
@@ -137,6 +137,9 @@ import {
   type HelpGuidePoDetailHighlightTarget,
   type HelpGuidePoTourAction,
 } from '@/features/helpGuides/helpGuideSession';
+import { usePurchaseTourSnapshotOptional } from '@/features/helpGuides/purchaseTourSnapshot';
+import { isPurchaseTourSnapshotOrderId } from '@/features/helpGuides/purchaseTourSnapshotModel';
+import { findVisibleHelpTourElement } from '@/features/helpGuides/helpTourVisibleElement';
 
 function emitPoTourActionDoneForSample(
   isTourSample: boolean | undefined,
@@ -234,10 +237,23 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
   skipOrderRefetch = false,
   showCompleteOrders = false,
 }) => {
+  const tourSnapshotOptional = usePurchaseTourSnapshotOptional();
+  const activeTourSnapshot =
+    tourSnapshotOptional?.state.active === true && isPurchaseTourSnapshotOrderId(orderFromList.id)
+      ? tourSnapshotOptional
+      : null;
+  const isSnapshot = activeTourSnapshot != null;
+  const tourRecordPaymentMode = isSnapshot;
+  const tourSnapshot = activeTourSnapshot;
+
   const { data: orderDetail } = useGetPurchaseOrderByIdQuery(orderFromList.id, {
-    skip: skipOrderRefetch,
+    skip: skipOrderRefetch || isSnapshot,
   });
-  const order = skipOrderRefetch ? orderFromList : (orderDetail ?? orderFromList);
+  const order = activeTourSnapshot
+    ? activeTourSnapshot.state.order
+    : skipOrderRefetch
+      ? orderFromList
+      : (orderDetail ?? orderFromList);
 
   const [updatePurchaseOrder, { isLoading: isSaving }] = useUpdatePurchaseOrderMutation();
   const [setSectionConfirm] = useSetPurchaseOrderSectionConfirmMutation();
@@ -252,10 +268,11 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
     isFetching: isFetchingLinkedInvoice,
     isLoading: isLoadingLinkedInvoice,
   } = useGetAccountInvoiceByIdQuery(order.invoice_id!, {
-    skip: order.invoice_id == null,
+    skip: isSnapshot || order.invoice_id == null,
   });
-  const linkedInvoice =
-    order.invoice_id != null && linkedInvoiceQuery?.id === order.invoice_id
+  const linkedInvoice = activeTourSnapshot
+    ? (activeTourSnapshot.state.invoice ?? undefined)
+    : order.invoice_id != null && linkedInvoiceQuery?.id === order.invoice_id
       ? linkedInvoiceQuery
       : undefined;
   const linkedInvoiceStatus: PoLinkedInvoiceStatus = linkedInvoice?.invoice_status ?? null;
@@ -309,16 +326,24 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
   const { data: members = [] } = useGetWorkspaceMembersQuery(workspace?.id ?? 0, {
     skip: !workspace?.id,
   });
-  const { data: approversData } = useGetPurchaseOrderApproversQuery(order.id);
-  const approvers = approversData?.approvers ?? [];
-  const approvalSummary = approversData?.summary ?? { approved_count: 0, required: 0, met: true };
+  const { data: approversData } = useGetPurchaseOrderApproversQuery(order.id, { skip: isSnapshot });
+  const approvers = (activeTourSnapshot ? activeTourSnapshot.state.approversList.approvers : approversData?.approvers) ?? [];
+  const approvalSummary =
+    (activeTourSnapshot ? activeTourSnapshot.state.approversList.summary : approversData?.summary) ?? {
+      approved_count: 0,
+      required: 0,
+      met: true,
+    };
 
   const {
-    data: items = [],
-    isLoading: itemsLoading,
+    data: itemsFromApi = [],
+    isLoading: itemsLoadingApi,
     isUninitialized: itemsUninitialized,
-  } = useGetPurchaseOrderItemsQuery(order.id);
+  } = useGetPurchaseOrderItemsQuery(order.id, { skip: isSnapshot });
+  const items = activeTourSnapshot ? activeTourSnapshot.state.items : itemsFromApi;
+  const itemsLoading = isSnapshot ? false : itemsLoadingApi;
   const canLoadItemPriceInsights =
+    !isSnapshot &&
     Boolean(order.id && workspace?.id && !itemsLoading && !itemsUninitialized && items.length > 0);
   const {
     data: itemPriceInsights,
@@ -335,7 +360,8 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
     }
     return map;
   }, [itemPriceInsights]);
-  const { data: events = [] } = useGetPurchaseOrderEventsQuery(order.id);
+  const { data: eventsFromApi = [] } = useGetPurchaseOrderEventsQuery(order.id, { skip: isSnapshot });
+  const events = activeTourSnapshot ? activeTourSnapshot.state.events : eventsFromApi;
   const [showConfirmEvents, setShowConfirmEvents] = useState(false);
   const [showAbsoluteEventTimes, setShowAbsoluteEventTimes] = useState(false);
 
@@ -377,6 +403,7 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
   };
 
   const handleToggleMyApproval = async () => {
+    if (isSnapshot) return;
     try {
       if (myApproval?.approved) {
         if (linkedInvoice?.receiving_started) {
@@ -461,6 +488,7 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
     draft.account_id != null && draft.account_id !== order.account_id;
   const confirmationsStatus = getPurchaseOrderConfirmationsStatus(order);
   const awaitingTourDraftSync =
+    !isSnapshot &&
     order.is_tour_sample &&
     confirmationsStatus.allConfirmed &&
     order.invoice_id == null &&
@@ -556,6 +584,12 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
             appToast.error(c.sectionItemsReady.reason ?? 'Order items not ready to confirm');
             return;
           }
+          if (isSnapshot && tourSnapshot && currentUserId != null) {
+            tourSnapshot.confirmItems(currentUserId, user?.name ?? user?.email ?? null);
+            appToast.success(`${SECTION_CONFIRM_LABELS.items} confirmed`);
+            dispatchDone();
+            return;
+          }
           await setSectionConfirm({ poId: c.order.id, section: 'items', confirmed: true }).unwrap();
           appToast.success(`${SECTION_CONFIRM_LABELS.items} confirmed`);
           onUpdated?.();
@@ -571,6 +605,12 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
             appToast.error(
               c.approvalSectionsStatus.reason ?? 'Confirm all sections before approving',
             );
+            return;
+          }
+          if (isSnapshot && tourSnapshot && currentUserId != null) {
+            tourSnapshot.approve(currentUserId, user?.name ?? user?.email ?? null);
+            appToast.success('Approved');
+            dispatchDone();
             return;
           }
           await approveOrder(c.order.id).unwrap();
@@ -592,6 +632,12 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
           }
           if (!c.confirmReadiness.ok) {
             appToast.error(c.confirmReadiness.reason ?? 'Cannot finalize invoice yet');
+            return;
+          }
+          if (isSnapshot && tourSnapshot && currentUserId != null) {
+            tourSnapshot.finalizeInvoice(currentUserId);
+            appToast.success('Invoice confirmed — payments can now be recorded.');
+            dispatchDone();
             return;
           }
           await confirmInvoice(c.order.invoice_id).unwrap();
@@ -624,6 +670,12 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
             appToast.error(c.markCompleteReadiness.reason ?? 'Cannot mark order complete yet');
             return;
           }
+          if (isSnapshot && tourSnapshot && currentUserId != null) {
+            tourSnapshot.markComplete(currentUserId);
+            appToast.success('Purchase order marked complete');
+            dispatchDone();
+            return;
+          }
           await markOrderComplete(c.order.id).unwrap();
           appToast.success('Purchase order marked complete');
           onUpdated?.();
@@ -640,6 +692,10 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
   }, [
     order.is_tour_sample,
     order.id,
+    isSnapshot,
+    tourSnapshot,
+    currentUserId,
+    user,
     setSectionConfirm,
     approveOrder,
     confirmInvoice,
@@ -660,19 +716,6 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
     const timer = window.setInterval(() => onUpdated?.(), 2_000);
     return () => window.clearInterval(timer);
   }, [awaitingTourDraftSync, onUpdated]);
-
-  useEffect(() => {
-    if (!order.is_tour_sample) return;
-
-    const onDriverHighlight = (e: Event) => {
-      const detail = (e as CustomEvent<HelpGuidePoDetailHighlightTarget>).detail;
-      setHelpGuideSpotlightTarget(detail ?? null);
-    };
-
-    window.addEventListener(HELP_GUIDE_DRIVER_HIGHLIGHT_TARGET_EVENT, onDriverHighlight);
-    return () =>
-      window.removeEventListener(HELP_GUIDE_DRIVER_HIGHLIGHT_TARGET_EVENT, onDriverHighlight);
-  }, [order.is_tour_sample]);
 
   const visualHighlightTarget = helpGuideSpotlightTarget ?? scrollHighlightTarget;
 
@@ -745,7 +788,8 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
 
   const scrollToApproveButton = () => {
     const generation = ++scrollHighlightGenerationRef.current;
-    const element = document.getElementById('po-approve-order-btn');
+    const found = findVisibleHelpTourElement('#po-approve-order-btn');
+    const element = found instanceof HTMLElement ? found : null;
 
     clearScrollHighlights();
 
@@ -755,18 +799,41 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
       onScrollStart: () => {},
       onScrollEnd: () => {
         if (generation !== scrollHighlightGenerationRef.current) return;
-        setScrollHighlightTarget('approvals');
+        setScrollHighlightTarget('approve');
       },
     });
   };
 
   const scrollToApprovalsFromChecklist = () => {
-    if (myApproval && !myApproval.approved && !isPoVoided && document.getElementById('po-approve-order-btn')) {
+    if (
+      myApproval &&
+      !myApproval.approved &&
+      !isPoVoided &&
+      findVisibleHelpTourElement('#po-approve-order-btn') != null
+    ) {
       scrollToApproveButton();
       return;
     }
     scrollToManageApprovalsCard();
   };
+
+  useEffect(() => {
+    if (!order.is_tour_sample) return;
+
+    const onDriverHighlight = (e: Event) => {
+      const detail = (e as CustomEvent<HelpGuidePoDetailHighlightTarget>).detail;
+      setHelpGuideSpotlightTarget(detail ?? null);
+      if (detail === 'approve') {
+        requestAnimationFrame(() => {
+          scrollToApproveButton();
+        });
+      }
+    };
+
+    window.addEventListener(HELP_GUIDE_DRIVER_HIGHLIGHT_TARGET_EVENT, onDriverHighlight);
+    return () =>
+      window.removeEventListener(HELP_GUIDE_DRIVER_HIGHLIGHT_TARGET_EVENT, onDriverHighlight);
+  }, [order.is_tour_sample]);
 
   const pendingLabelToSection = (label: string): PoSectionConfirmKey | null => {
     switch (label) {
@@ -844,6 +911,12 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
       return;
     }
     if (!order.invoice_id || !confirmReadiness.ok) return;
+    if (isSnapshot && tourSnapshot && currentUserId != null) {
+      tourSnapshot.finalizeInvoice(currentUserId);
+      appToast.success('Invoice confirmed — payments can now be recorded.');
+      emitPoTourActionDoneForSample(order.is_tour_sample, 'finalize_invoice');
+      return;
+    }
     try {
       await confirmInvoice(order.invoice_id).unwrap();
       appToast.success('Invoice confirmed — payments can now be recorded.');
@@ -864,6 +937,12 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
   const handleMarkOrderComplete = async () => {
     if (!markCompleteReadiness.ok) {
       appToast.error(markCompleteReadiness.reason ?? 'Cannot mark order complete yet');
+      return;
+    }
+    if (isSnapshot && tourSnapshot && currentUserId != null) {
+      tourSnapshot.markComplete(currentUserId);
+      appToast.success('Purchase order marked complete');
+      emitPoTourActionDoneForSample(order.is_tour_sample, 'mark_order_complete');
       return;
     }
     try {
@@ -976,6 +1055,20 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
     section: 'supplier' | 'details' | 'items' | 'invoice',
     nextConfirmed: boolean
   ) => {
+  if (isSnapshot) {
+      if (
+        nextConfirmed &&
+        section === 'items' &&
+        currentUserId != null &&
+        tourSnapshot &&
+        !order.items_confirmed
+      ) {
+        tourSnapshot.confirmItems(currentUserId, user?.name ?? user?.email ?? null);
+        appToast.success(`${SECTION_CONFIRM_LABELS.items} confirmed`);
+        emitPoTourActionDoneForSample(order.is_tour_sample, 'confirm_items');
+      }
+      return;
+    }
     setConfirmingSection(section);
     try {
       if (
@@ -1004,7 +1097,7 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
   const isDirty = Object.keys(changedFields).length > 0;
 
   const handleSave = async () => {
-    if (!isDirty) return;
+    if (isSnapshot || !isDirty) return;
     try {
       await updatePurchaseOrder({ id: order.id, data: changedFields }).unwrap();
       appToast.success('Purchase order updated');
@@ -1730,6 +1823,12 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
           highlightedTarget={visualHighlightTarget}
           onHighlightDismiss={dismissScrollHighlight}
           onFinalizeBlocked={handleFinalizeBlocked}
+          tourRecordPaymentMode={tourRecordPaymentMode}
+          disableAccountNavigation={tourRecordPaymentMode}
+          disableOpenFullView={tourRecordPaymentMode}
+          onTourPaymentConfirm={
+            isSnapshot && tourSnapshot ? () => tourSnapshot.confirmPayment() : undefined
+          }
         />
 
         </div>{/* end voided-dimmer wrapper — editable sections only */}
@@ -1739,6 +1838,7 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
           attachmentEntityType="purchase_order"
           entityId={order.id}
           readOnly={isPoVoided}
+          snapshotDiscussions={activeTourSnapshot ? activeTourSnapshot.state.discussions : undefined}
         />
 
         {/* Event Log (WIRED) */}
@@ -1847,7 +1947,7 @@ const PurchaseOrderDetailPanel: React.FC<PurchaseOrderDetailPanelProps> = ({
         }}
       />
 
-      {order.invoice_id ? (
+      {order.invoice_id && !isSnapshot ? (
         <AccountInvoiceDialog
           invoiceId={order.invoice_id}
           accountId={order.account_id}

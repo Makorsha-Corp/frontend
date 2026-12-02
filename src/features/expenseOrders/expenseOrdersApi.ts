@@ -13,6 +13,7 @@ import {
 } from '@/features/cache/orderHubCacheTags';
 import type {
   ExpenseOrder,
+  ExpenseTourSample,
   ExpenseOrderItem,
   CreateExpenseOrder,
   CreateExpenseOrderFromTemplate,
@@ -85,6 +86,27 @@ export const expenseOrdersApi = createApi({
     getExpenseOrderById: builder.query<ExpenseOrder, number>({
       query: (id) => `expense-orders/${id}/`,
       providesTags: (_r, _e, id) => [{ type: 'ExpenseOrder', id }],
+    }),
+    getExpenseTourSample: builder.query<ExpenseTourSample, void>({
+      query: () => 'expense-orders/tour-sample/',
+      providesTags: (result) =>
+        result ? [{ type: 'ExpenseOrder', id: result.id }] : [{ type: 'ExpenseOrder', id: 'TOUR_SAMPLE' }],
+    }),
+    resetExpenseTourSample: builder.mutation<ExpenseOrder, { phase?: 'create' | 'restore' } | void>({
+      query: (arg) => {
+        const phase = arg && typeof arg === 'object' && arg.phase ? arg.phase : 'restore';
+        const qs = phase === 'restore' ? '' : `?phase=${phase}`;
+        return { url: `expense-orders/tour-sample/reset/${qs}`, method: 'POST' };
+      },
+      invalidatesTags: (result) =>
+        result
+          ? [
+              { type: 'ExpenseOrder', id: result.id },
+              { type: 'ExpenseOrderItem', id: result.id },
+              { type: 'ExpenseOrderApprovers', id: result.id },
+              { type: 'ExpenseOrderEvents', id: result.id },
+            ]
+          : [],
     }),
     createExpenseOrder: builder.mutation<ExpenseOrder, CreateExpenseOrder>({
       query: (body) => ({ url: 'expense-orders/', method: 'POST', body }),
@@ -297,6 +319,8 @@ export const {
   useGetExpenseOrdersPageQuery,
   useGetExpenseOrderHubStatsQuery,
   useGetExpenseOrderByIdQuery,
+  useGetExpenseTourSampleQuery,
+  useResetExpenseTourSampleMutation,
   useCreateExpenseOrderMutation,
   useCreateExpenseOrderFromTemplateMutation,
   useUpdateExpenseOrderMutation,

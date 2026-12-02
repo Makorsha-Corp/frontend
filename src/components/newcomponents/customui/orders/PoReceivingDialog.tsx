@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+﻿import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { CheckCircle2, ChevronRight, Clock, Loader2, Package, RotateCcw, Truck } from 'lucide-react';
 import { format } from 'date-fns';
 import { ReferenceId } from '@/components/newcomponents/customui/ReferenceId';
@@ -29,6 +29,9 @@ import {
   type HelpGuidePoReceivingTourMode,
   type HelpGuidePoTourAction,
 } from '@/features/helpGuides/helpGuideSession';
+import { usePurchaseTourSnapshotOptional } from '@/features/helpGuides/purchaseTourSnapshot';
+import { isPurchaseTourSnapshotOrderId } from '@/features/helpGuides/purchaseTourSnapshotModel';
+import { useAppSelector } from '@/app/hooks';
 
 function emitPoTourActionDoneForSample(isTourSample: boolean, action: HelpGuidePoTourAction): void {
   if (!isTourSample) return;
@@ -54,6 +57,11 @@ const PoReceivingDialog: React.FC<Props> = ({
   onSaved,
   isTourSample = false,
 }) => {
+  const tourSnapshot = usePurchaseTourSnapshotOptional();
+  const { user } = useAppSelector((s) => s.auth);
+  const isSnapshot =
+    tourSnapshot?.state.active === true && isPurchaseTourSnapshotOrderId(poId);
+
   const [mode, setMode] = useState<Mode>('overview');
 
   // Add receipt form state
@@ -65,8 +73,13 @@ const PoReceivingDialog: React.FC<Props> = ({
   const [correctionNote, setCorrectionNote] = useState('');
   const [correctionQtys, setCorrectionQtys] = useState<Record<number, string>>({});
 
-  const { data: receiveEvents = [], isLoading: eventsLoading } = useGetPoReceiveEventsQuery(poId, { skip: !open });
-  const [createEvent, { isLoading: saving }] = useCreatePoReceiveEventMutation();
+  const { data: receiveEventsFromApi = [], isLoading: eventsLoadingApi } = useGetPoReceiveEventsQuery(poId, {
+    skip: !open || isSnapshot,
+  });
+  const receiveEvents = isSnapshot ? tourSnapshot.state.receiveEvents : receiveEventsFromApi;
+  const eventsLoading = isSnapshot ? false : eventsLoadingApi;
+  const [createEvent, { isLoading: savingApi }] = useCreatePoReceiveEventMutation();
+  const saving = isSnapshot ? false : savingApi;
 
   const resetForms = () => {
     setRcc('');
@@ -105,6 +118,18 @@ const PoReceivingDialog: React.FC<Props> = ({
   const handleSubmitAdd = useCallback(async () => {
     if (!canSubmitAdd) return;
     try {
+      if (isSnapshot && tourSnapshot && user?.id != null) {
+        tourSnapshot.applyReceive(
+          user.id,
+          user.name ?? user.email ?? null,
+          addLines.map(({ item, qty }) => ({ po_item_id: item.id, quantity_delta: qty })),
+        );
+        onSaved?.();
+        setMode('overview');
+        resetForms();
+        emitPoTourActionDoneForSample(isTourSample, 'confirm_receipt');
+        return;
+      }
       await createEvent({
         poId,
         data: {
@@ -122,7 +147,7 @@ const PoReceivingDialog: React.FC<Props> = ({
       const e = err as { data?: { detail?: string } };
       appToast.error(e?.data?.detail || 'Failed to record receipt');
     }
-  }, [addLines, canSubmitAdd, createEvent, isTourSample, onSaved, poId, rcc, receivedBy]);
+  }, [addLines, canSubmitAdd, createEvent, isSnapshot, isTourSample, onSaved, poId, rcc, receivedBy, tourSnapshot, user]);
 
   const tourLine0QtyDone = useRef(false);
 
@@ -247,7 +272,7 @@ const PoReceivingDialog: React.FC<Props> = ({
   const canSubmitCorrection = correctionLines.length > 0 && correctionNote.trim().length > 0;
 
   const handleSubmitCorrection = async () => {
-    if (!canSubmitCorrection) return;
+    if (isSnapshot || !canSubmitCorrection) return;
     try {
       await createEvent({
         poId,

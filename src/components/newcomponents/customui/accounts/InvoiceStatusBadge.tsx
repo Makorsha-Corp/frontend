@@ -25,20 +25,25 @@ const STATUS_CONFIG = {
 export interface InvoiceStatusBadgeProps {
   status: string;
   className?: string;
+  /** Tighter badge for narrow list rows (invoice navigator, etc.). */
+  compact?: boolean;
 }
 
-const InvoiceStatusBadge: React.FC<InvoiceStatusBadgeProps> = ({ status, className }) => {
+const InvoiceStatusBadge: React.FC<InvoiceStatusBadgeProps> = ({ status, className, compact }) => {
   const config = STATUS_CONFIG[status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.draft;
   const Icon = config.icon;
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+        'inline-flex shrink-0 items-center border font-semibold',
+        compact
+          ? 'gap-0.5 rounded-md px-1.5 py-0 text-[10px] leading-tight font-medium'
+          : 'gap-1.5 rounded-full px-2.5 py-0.5 text-xs',
         config.className,
         className
       )}
     >
-      <Icon className="h-3 w-3" />
+      <Icon className={compact ? 'h-2.5 w-2.5' : 'h-3 w-3'} />
       {config.label}
     </span>
   );

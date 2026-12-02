@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo, useEffect, useLayoutEffect, useCallback } from 'react';
+﻿import React, { useRef, useState, useMemo, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageSquare, Send, Reply, X, AtSign, Paperclip, Lock } from 'lucide-react';
 import { useSelector } from 'react-redux';
@@ -838,6 +838,8 @@ interface DiscussionThreadProps {
   /** Inside collaboration tab card — omit outer card + section title. */
   embeddedInTabs?: boolean;
   className?: string;
+  /** Tour snapshot — show seeded comments without API. */
+  snapshotDiscussions?: Discussion[];
 }
 
 export default function DiscussionThread({
@@ -853,6 +855,7 @@ export default function DiscussionThread({
   compactBodyMinHeightClass = 'min-h-[11.05rem]',
   embeddedInTabs = false,
   className,
+  snapshotDiscussions,
 }: DiscussionThreadProps) {
   const [highlightedMessageId, setHighlightedMessageId] = useState<number | null>(null);
   const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
@@ -885,7 +888,7 @@ export default function DiscussionThread({
 
   const { data, isLoading } = useGetDiscussionsQuery(
     { entity_type: entityType, entity_id: entityId },
-    { skip: !entityId }
+    { skip: !entityId || entityId < 0 || snapshotDiscussions != null },
   );
 
   const { data: membersData } = useGetWorkspaceMembersQuery(workspace?.id ?? 0, {
@@ -901,7 +904,7 @@ export default function DiscussionThread({
       entity_type: attachmentEntityType ?? 'support_ticket',
       entity_id: entityId,
     },
-    { skip: !entityId || attachmentEntityType == null },
+    { skip: !entityId || entityId < 0 || attachmentEntityType == null || snapshotDiscussions != null },
   );
 
   const members = membersData ?? [];
@@ -917,11 +920,15 @@ export default function DiscussionThread({
     },
     [attachments],
   );
-  const discussions = useMemo(() => data?.items ?? [], [data?.items]);
-  const total = data?.total ?? 0;
+  const discussions = useMemo(
+    () => snapshotDiscussions ?? data?.items ?? [],
+    [snapshotDiscussions, data?.items],
+  );
+  const total = snapshotDiscussions != null ? snapshotDiscussions.length : data?.total ?? 0;
+  const discussionLoading = snapshotDiscussions != null ? false : isLoading;
 
   useLayoutEffect(() => {
-    if (isLoading) return;
+    if (discussionLoading) return;
 
     const timelineLength = flattenDiscussionTimeline(discussions).length;
     if (timelineLength === 0) return;
@@ -938,10 +945,10 @@ export default function DiscussionThread({
       scrollMessagesToBottom('smooth');
     }
     prevTimelineLengthRef.current = timelineLength;
-  }, [discussions, isLoading, scrollMessagesToBottom]);
+  }, [discussions, discussionLoading, scrollMessagesToBottom]);
 
   const renderMessageArea = () => {
-    if (isLoading) {
+    if (discussionLoading) {
       return (
         <div
           className={cn(
@@ -1056,7 +1063,7 @@ export default function DiscussionThread({
         >
           {renderMessageArea()}
         </div>
-      ) : isLoading ? (
+      ) : discussionLoading ? (
         renderMessageArea()
       ) : discussions.length === 0 ? (
         renderMessageArea()

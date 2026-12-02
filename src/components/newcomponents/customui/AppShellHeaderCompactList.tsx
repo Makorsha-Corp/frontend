@@ -198,3 +198,5 @@ export function AppShellHeaderCompactList({
     </AppShellHeader>
   );
 }
+
+export default AppShellHeaderCompactList;

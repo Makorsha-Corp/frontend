@@ -111,6 +111,27 @@ import {
   hasUncommittedPartDraft,
   useLineItemAddButtonHighlight,
 } from '@/components/newcomponents/customui/orders/useLineItemAddButtonHighlight';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import {
+  HELP_GUIDE_WORK_CREATE_DONE_EVENT,
+  HELP_GUIDE_TOUR_WORK_FOOTER_AUTOFILL_EVENT,
+  HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL_EVENT,
+  HELP_GUIDE_TOUR_WORK_DATE_READY_EVENT,
+  HELP_GUIDE_TOUR_WORK_MACHINE_READY_EVENT,
+  HELP_GUIDE_TOUR_WORK_TYPE_READY_EVENT,
+  HELP_GUIDE_TOUR_WORK_WORKERS_READY_EVENT,
+  HELP_GUIDE_TOUR_WORK_RECURRING_READY_EVENT,
+  HELP_GUIDE_TOUR_WORK_RECURRING_CLICK_EVENT,
+  HELP_GUIDE_WORK_ORDER_SUBMIT_EVENT,
+  useHelpGuideTourActive,
+  type WorkTourCreateAutofillPhase,
+} from '@/features/helpGuides/helpGuideSession';
+import {
+  WORK_TOUR_FAKE_MACHINE_ID,
+  type WorkTourCreateConfig,
+} from '@/features/helpGuides/workTourCreateSeed';
+import { workTourRecurrenceEndIso } from '@/features/helpGuides/workTourDates';
+import { WORK_TOUR_PRESET } from '@/features/helpGuides/workTourPreset';
 
 const FOOTER_TEMPLATE_HINT =
   'Templates prefill row defaults. Turn on Recurring on the row to schedule a series (with or without a template).';
@@ -184,6 +205,7 @@ export interface SheetMaintenanceEntryFormProps {
   slotCheckOrders?: WorkOrder[];
   onSuccess?: () => void;
   onCancel?: () => void;
+  tourCreateConfig?: WorkTourCreateConfig | null;
 }
 
 const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
@@ -208,6 +230,7 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
   slotCheckOrders,
   onSuccess,
   onCancel,
+  tourCreateConfig = null,
 }) => {
   const dispatch = useAppDispatch();
   const [machineId, setMachineId] = useState('');
@@ -254,6 +277,11 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
   const [manageApprovalsOpen, setManageApprovalsOpen] = useState(false);
 
   const isEdit = mode === 'edit' && workOrderId != null;
+  const tourCreateMode = Boolean(tourCreateConfig && layout === 'footer' && !isEdit);
+  const workTourActive = useHelpGuideTourActive([HELP_GUIDE_TOUR_ID.workOrders]);
+  const tourCreateSeedAppliedRef = useRef(false);
+  const tourMachineAdvanceEmittedRef = useRef(false);
+  const tourTypeAdvanceEmittedRef = useRef(false);
   const templateLocked = Boolean(selectedTemplateId) && !isEdit;
 
   const { data: editOrder } = useGetWorkOrderByIdQuery(workOrderId!, { skip: !isEdit });
@@ -449,6 +477,89 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
 
   const isFooterLayout = layout === 'footer';
 
+  useEffect(() => {
+    if (!tourCreateConfig || !tourCreateMode) return;
+    if (tourCreateSeedAppliedRef.current) return;
+    tourCreateSeedAppliedRef.current = true;
+    setMachineId(String(tourCreateConfig.machineId));
+    setWorksTypeId(String(tourCreateConfig.workOrderTypeId));
+    setWorkWhen(tourCreateConfig.workWhen);
+    setRemarks(tourCreateConfig.remarks);
+    tourMachineAdvanceEmittedRef.current = false;
+    tourTypeAdvanceEmittedRef.current = false;
+  }, [tourCreateConfig, tourCreateMode]);
+
+  useEffect(() => {
+    if (!tourCreateMode) tourCreateSeedAppliedRef.current = false;
+  }, [tourCreateMode]);
+
+  useEffect(() => {
+    const hide = tourCreateMode && machinePickerOpen;
+    document.body.classList.toggle('help-guide-hide-driver-popover', hide);
+    return () => document.body.classList.remove('help-guide-hide-driver-popover');
+  }, [tourCreateMode, machinePickerOpen]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !workTourActive || !tourCreateConfig) return;
+    const onAutofill = () => {
+      tourMachineAdvanceEmittedRef.current = true;
+      tourTypeAdvanceEmittedRef.current = true;
+      setMachineId(String(tourCreateConfig.machineId));
+      setWorksTypeId(String(tourCreateConfig.workOrderTypeId));
+      setWorkWhen(tourCreateConfig.workWhen);
+      setRemarks(tourCreateConfig.remarks);
+    };
+    window.addEventListener(HELP_GUIDE_TOUR_WORK_FOOTER_AUTOFILL_EVENT, onAutofill);
+    return () => window.removeEventListener(HELP_GUIDE_TOUR_WORK_FOOTER_AUTOFILL_EVENT, onAutofill);
+  }, [tourCreateMode, workTourActive, tourCreateConfig]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !workTourActive || !tourCreateConfig) return;
+    if (tourMachineAdvanceEmittedRef.current) return;
+    if (machineId !== String(tourCreateConfig.machineId)) return;
+    tourMachineAdvanceEmittedRef.current = true;
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_MACHINE_READY_EVENT));
+  }, [machineId, tourCreateMode, workTourActive, tourCreateConfig]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !workTourActive || !tourCreateConfig) return;
+    if (tourTypeAdvanceEmittedRef.current) return;
+    if (worksTypeId !== String(tourCreateConfig.workOrderTypeId)) return;
+    tourTypeAdvanceEmittedRef.current = true;
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_TYPE_READY_EVENT));
+  }, [worksTypeId, tourCreateMode, workTourActive, tourCreateConfig]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !workTourActive || !tourCreateConfig) return;
+    const onCreateAutofill = (event: Event) => {
+      const phase = (event as CustomEvent<{ phase: WorkTourCreateAutofillPhase }>).detail?.phase;
+      if (phase === 'machine') {
+        setMachineId(String(tourCreateConfig.machineId));
+        tourMachineAdvanceEmittedRef.current = true;
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_MACHINE_READY_EVENT));
+      }
+      if (phase === 'type') {
+        setWorksTypeId(String(tourCreateConfig.workOrderTypeId));
+        tourTypeAdvanceEmittedRef.current = true;
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_TYPE_READY_EVENT));
+      }
+      if (phase === 'workers') {
+        setWorkers(tourCreateConfig.workers);
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_WORKERS_READY_EVENT));
+      }
+      if (phase === 'date') {
+        setWorkWhen(tourCreateConfig.workWhen);
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_DATE_READY_EVENT));
+      }
+      if (phase === 'recurring') {
+        applyTourRecurringCadence();
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_RECURRING_READY_EVENT));
+      }
+    };
+    window.addEventListener(HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL_EVENT, onCreateAutofill);
+    return () => window.removeEventListener(HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL_EVENT, onCreateAutofill);
+  }, [tourCreateMode, workTourActive, tourCreateConfig]);
+
   const entryStartDate = workWhenDate(workWhen);
   const workClock = workWhenClock(workWhen);
   const timingPickerInWorkDateRow = showWorkDate && !isEdit;
@@ -631,6 +742,19 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
       return false;
     }
   }, [showWorkDate, isEdit, workWhen]);
+
+  useEffect(() => {
+    if (!isPastWorkDate) return;
+    setRecurringEnabled(false);
+  }, [isPastWorkDate]);
+
+  const applyTourRecurringCadence = () => {
+    if (!tourCreateConfig) return;
+    const startIso = workWhenDate(tourCreateConfig.workWhen);
+    setRecurringEnabled(true);
+    setRecurrenceCadence(DEFAULT_RECURRENCE_CADENCE);
+    setRecurrenceEndDate(workTourRecurrenceEndIso(startIso));
+  };
 
   const addLine = () => setLines((prev) => [...prev, emptyPartLine()]);
   const removeLine = (key: string) => {
@@ -971,8 +1095,21 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
   const handleSubmit = async () => {
     const mid = Number(machineId);
     const typeId = Number(worksTypeId);
-    if (!mid || !typeId) {
+    if ((!mid || !typeId) && !(tourCreateConfig && tourCreateMode && workTourActive)) {
       appToast.error('Pick machine and works type');
+      return;
+    }
+    if (tourCreateConfig && tourCreateMode && workTourActive) {
+      const message = recurringEnabled
+        ? 'Sample recurring program created — preview only'
+        : 'Sample saved — preview only';
+      appToast.success(message);
+      onSuccess?.();
+      window.dispatchEvent(
+        new CustomEvent(HELP_GUIDE_WORK_CREATE_DONE_EVENT, {
+          detail: { assignedTo: workers.trim() || undefined },
+        }),
+      );
       return;
     }
     if (billTo === 'external' && !accountId) {
@@ -1126,6 +1263,15 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
       );
     }
   };
+
+  useEffect(() => {
+    if (!tourCreateMode || !workTourActive) return;
+    const onTourSubmit = () => {
+      void handleSubmit();
+    };
+    window.addEventListener(HELP_GUIDE_WORK_ORDER_SUBMIT_EVENT, onTourSubmit);
+    return () => window.removeEventListener(HELP_GUIDE_WORK_ORDER_SUBMIT_EVENT, onTourSubmit);
+  }, [tourCreateMode, workTourActive, handleSubmit]);
 
   const applyTemplateData = async (template: WorkOrderTemplate) => {
     setSelectedTemplateId(String(template.id));
@@ -1665,6 +1811,7 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
       className="bg-brand-primary hover:bg-brand-primary-hover"
       disabled={isLoading || disabled}
       onClick={handleSubmit}
+      data-help-tour={tourCreateMode ? 'work-orders.tour-create.submit' : undefined}
     >
       {isLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
       {submitLabel ?? (isEdit ? 'Save changes' : 'Save entry')}
@@ -1707,7 +1854,10 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
   );
 
   const workWhenPicker = (label: string, ariaLabel: string, widthClass = 'w-[min(16rem,56vw)]') => (
-    <div className={cn('grid shrink-0 gap-1', widthClass)}>
+    <div
+      className={cn('grid shrink-0 gap-1', widthClass)}
+      data-help-tour={tourCreateMode ? 'work-orders.tour-create.date' : undefined}
+    >
       <Label
         className="block truncate text-xs text-muted-foreground"
         title={showRecurrenceRange ? 'Work date — first date in the recurring series' : undefined}
@@ -1746,21 +1896,55 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
             <Label htmlFor="sheet-recurring" className="text-xs text-muted-foreground">
               Recurring
             </Label>
-            <Button
-              type="button"
-              id="sheet-recurring"
-              variant="outline"
-              aria-pressed={recurringEnabled}
-              aria-label="Recurring work"
-              className={cn(
-                recurrenceRowControlClassName,
-                recurringEnabled &&
-                  'border-brand-primary/40 bg-brand-primary/10 text-brand-primary hover:bg-brand-primary/15 hover:text-brand-primary',
-              )}
-              onClick={() => setRecurringEnabled((v) => !v)}
-            >
-              {recurringEnabled ? 'On' : 'Off'}
-            </Button>
+            {isPastWorkDate ? (
+              <TooltipProvider delayDuration={200}>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="inline-flex w-fit">
+                      <Button
+                        type="button"
+                        id="sheet-recurring"
+                        variant="outline"
+                        disabled
+                        aria-pressed={false}
+                        aria-label="Recurring work"
+                        className={recurrenceRowControlClassName}
+                      >
+                        Off
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-xs text-xs">
+                    Recurring is for upcoming work. Use a today-or-future start date, or log a one-off
+                    past job without a program.
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            ) : (
+              <Button
+                type="button"
+                id="sheet-recurring"
+                variant="outline"
+                aria-pressed={recurringEnabled}
+                aria-label="Recurring work"
+                data-help-tour={tourCreateMode ? 'work-orders.tour-create.recurring' : undefined}
+                className={cn(
+                  recurrenceRowControlClassName,
+                  recurringEnabled &&
+                    'border-brand-primary/40 bg-brand-primary/10 text-brand-primary hover:bg-brand-primary/15 hover:text-brand-primary',
+                )}
+                onClick={() => {
+                  if (tourCreateMode && workTourActive) {
+                    applyTourRecurringCadence();
+                    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_RECURRING_CLICK_EVENT));
+                    return;
+                  }
+                  setRecurringEnabled((v) => !v);
+                }}
+              >
+                {recurringEnabled ? 'On' : 'Off'}
+              </Button>
+            )}
           </div>
           {showRecurrenceRange ? (
             <>
@@ -1831,62 +2015,95 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
             ) : null}
           </div>
         ) : null}
-        <WorkOrderTemplateSelector
-          compact
-          value={selectedTemplateId}
-          onValueChange={handleTemplateSelect}
-          templates={templates}
-          loading={loadingTemplateId != null}
-          disabled={templatePickerDisabled}
-          labelHint={FOOTER_TEMPLATE_HINT}
-          showProgramSummary={false}
-          onSaveFromForm={handleSaveTemplate}
-          canSaveFromForm={Boolean(worksTypeId)}
-          defaultSectionId={sectionId}
-          defaultMachineId={resolvedMachineId}
-          machines={machinesInScope}
-        />
+        <div data-help-tour={tourCreateMode ? 'work-orders.tour-create.template' : undefined}>
+          <WorkOrderTemplateSelector
+            compact
+            value={selectedTemplateId}
+            onValueChange={handleTemplateSelect}
+            templates={templates}
+            loading={loadingTemplateId != null}
+            disabled={templatePickerDisabled}
+            labelHint={FOOTER_TEMPLATE_HINT}
+            showProgramSummary={false}
+            onSaveFromForm={handleSaveTemplate}
+            canSaveFromForm={Boolean(worksTypeId)}
+            defaultSectionId={sectionId}
+            defaultMachineId={resolvedMachineId}
+            machines={machinesInScope}
+          />
+        </div>
         <div className={cn('grid gap-1', machineLockedFromTemplate && 'opacity-60')}>
           <Label className="text-xs text-muted-foreground">Machine</Label>
-          <MachineSelectSummaryButton
-            onClick={() => setMachinePickerOpen(true)}
-            ariaLabel={
-              selectedMachine
-                ? `Change machine. Current: ${selectedMachine.name}`
-                : 'Select machine'
-            }
-            selectedLine={selectedMachine?.name ?? null}
-            staleNumericId={selectedMachine ? null : machineId || null}
-            compactLabel
-            disabled={machineLockedFromTemplate}
-            className="mt-0 h-9 min-h-9 py-0 text-sm"
-          />
+          <div data-help-tour={tourCreateMode ? 'work-orders.tour-create.machine' : undefined}>
+            <MachineSelectSummaryButton
+              onClick={() => setMachinePickerOpen(true)}
+              ariaLabel={
+                selectedMachine
+                  ? `Change machine. Current: ${selectedMachine.name}`
+                  : 'Select machine'
+              }
+              selectedLine={
+                tourCreateMode && tourCreateConfig
+                  ? tourCreateConfig.machineDisplayName
+                  : selectedMachine?.name ?? null
+              }
+              staleNumericId={selectedMachine ? null : machineId || null}
+              compactLabel
+              disabled={machineLockedFromTemplate}
+              className="mt-0 h-9 min-h-9 py-0 text-sm"
+            />
+          </div>
           <MachineSelectorDialog
             open={machinePickerOpen}
             onOpenChange={setMachinePickerOpen}
             initialFactoryId={factoryId ?? undefined}
             initialSectionId={sectionId ?? undefined}
             title="Select machine"
-            description="Pick factory and section, highlight a machine, then confirm."
+            description={
+              tourCreateMode && workTourActive && tourCreateConfig
+                ? `Confirm ${tourCreateConfig.machineDisplayName} for this sample work order.`
+                : 'Pick factory and section, highlight a machine, then confirm.'
+            }
+            machinesOverride={tourCreateMode && workTourActive ? machines : undefined}
+            allowedMachineIds={
+              tourCreateMode && workTourActive ? [WORK_TOUR_FAKE_MACHINE_ID] : undefined
+            }
+            hideFactorySectionPickers={tourCreateMode && workTourActive ? true : undefined}
+            selectionContextFactoryAbbreviation={
+              tourCreateMode && workTourActive ? WORK_TOUR_PRESET.factoryLabel : undefined
+            }
+            shellDataHelpTour={
+              tourCreateMode && workTourActive ? 'work-orders.tour-create.machine-picker' : undefined
+            }
             onSelect={(m) => setMachineId(String(m.id))}
           />
         </div>
         <div className={cn('grid gap-1', templateLocked && 'opacity-60')}>
           <Label className="text-xs text-muted-foreground">Works</Label>
           <Select value={worksTypeId} onValueChange={setWorksTypeId} disabled={templateLocked}>
-            <SelectTrigger className="h-9">
+            <SelectTrigger
+              className={cn('h-9', tourCreateMode && 'help-guide-tour-field')}
+              data-help-tour={tourCreateMode ? 'work-orders.tour-create.type' : undefined}
+            >
               <SelectValue placeholder="Type..." />
             </SelectTrigger>
             <SelectContent>
               {workOrderTypes.map((t) => (
                 <SelectItem key={t.id} value={String(t.id)}>
-                  {t.name}
+                  {tourCreateMode &&
+                  tourCreateConfig &&
+                  String(t.id) === String(tourCreateConfig.workOrderTypeId)
+                    ? tourCreateConfig.workTypeDisplayName
+                    : t.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
-        <div className="grid gap-1">
+        <div
+          className="grid gap-1"
+          data-help-tour={tourCreateMode ? 'work-orders.tour-create.workers' : undefined}
+        >
           <Label className="text-xs text-muted-foreground">Name of Workers</Label>
           <WorkerNamesInput
             hideLabel
@@ -1896,12 +2113,20 @@ const SheetMaintenanceEntryForm: React.FC<SheetMaintenanceEntryFormProps> = ({
             placeholder="Name of workers"
             suggestionsPlacement="top"
             chipDisplay="avatars"
-            inputClassName="h-9 text-sm"
+            inputClassName={cn('h-9 text-sm', tourCreateMode && 'help-guide-tour-field')}
           />
         </div>
-        <div className="grid gap-1 md:col-span-1 col-span-2">
+        <div
+          className="grid gap-1 md:col-span-1 col-span-2"
+          data-help-tour={tourCreateMode ? 'work-orders.tour-create.remarks' : undefined}
+        >
           <Label className="text-xs text-muted-foreground">Remarks</Label>
-          <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Optional notes" className="h-9" />
+          <Input
+            value={remarks}
+            onChange={(e) => setRemarks(e.target.value)}
+            placeholder="Optional notes"
+            className={cn('h-9', tourCreateMode && 'help-guide-tour-field')}
+          />
         </div>
     </div>
   );

@@ -1,7 +1,7 @@
 import type { NavigateFunction } from 'react-router-dom';
 import type { HelpGuideTourId } from '@/features/helpGuides/helpGuideTourIds';
 import { destroyActiveHelpGuideTour } from '@/features/helpGuides/runHelpGuideTour';
-import { startOrdersHelpGuideTour } from '@/features/helpGuides/tours/orders/startOrdersHelpGuideTour';
+import { startHelpGuideTour } from '@/features/helpGuides/tours/startHelpGuideTour';
 
 export async function replayHelpGuideTour(
   tourId: HelpGuideTourId,
@@ -11,7 +11,7 @@ export async function replayHelpGuideTour(
 ): Promise<void> {
   destroyActiveHelpGuideTour();
   await new Promise((r) => window.setTimeout(r, 200));
-  await startOrdersHelpGuideTour(tourId, navigate, getLocation, {
+  await startHelpGuideTour(tourId, navigate, getLocation, {
     onDestroyed: () => {
       onMarkSeen(tourId);
     },

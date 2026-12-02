@@ -24,6 +24,8 @@ export interface AccountInvoiceNavigatorPanelProps {
   onInvoicePageChange: (page: number) => void;
   onSelectInvoice: (id: number) => void;
   className?: string;
+  /** When set, the matching nav row gets `data-help-tour="accounts.invoice-nav-row"`. */
+  tourNavRowInvoiceId?: number;
 }
 
 const chipClass =
@@ -34,6 +36,7 @@ interface AccountInvoiceListRowProps {
   isSelected: boolean;
   linkedOrderNumber: string | null;
   onSelect: () => void;
+  tourNavHighlight?: boolean;
 }
 
 function AccountInvoiceListRow({
@@ -41,6 +44,7 @@ function AccountInvoiceListRow({
   isSelected,
   linkedOrderNumber,
   onSelect,
+  tourNavHighlight = false,
 }: AccountInvoiceListRowProps) {
   const isVoided = invoice.invoice_status === 'voided';
   const isConfirmed = invoice.invoice_status === 'confirmed';
@@ -57,16 +61,17 @@ function AccountInvoiceListRow({
       <button
         type="button"
         data-testid={`account-invoice-nav-item-${invoice.id}`}
+        data-help-tour={tourNavHighlight ? 'accounts.invoice-nav-row' : undefined}
         onClick={onSelect}
         className="min-w-0 flex-1 px-4 py-2.5 text-left transition-colors hover:bg-muted/50"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 text-sm font-medium text-card-foreground">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium text-card-foreground">
             {formatInvLabel(invoice)}
           </span>
           {hasLinkedOrder ? (
             <span
-              className="shrink-0"
+              className="max-w-[40%] shrink-0"
               onClick={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
             >
@@ -74,20 +79,20 @@ function AccountInvoiceListRow({
                 invoice={invoice}
                 linkedOrderNumber={linkedOrderNumber}
                 shortLabel
-                badgeClassName="text-[11px] px-2 py-0"
+                badgeClassName="max-w-full truncate text-[10px] px-1.5 py-0 leading-tight"
               />
             </span>
           ) : null}
-          <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1">
-            <InvoiceStatusBadge status={invoice.invoice_status} className="text-[11px] px-2 py-0" />
-            {!isVoided && isConfirmed && (
-              <InvoicePaymentStatusBadge status={invoice.payment_status} className="text-[11px]" />
-            )}
-          </div>
         </div>
 
-        <div className="mt-1 flex items-center justify-between gap-2">
-          <span className={cn(chipClass, 'capitalize')}>{invoice.invoice_type}</span>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            <span className={cn(chipClass, 'capitalize')}>{invoice.invoice_type}</span>
+            <InvoiceStatusBadge status={invoice.invoice_status} compact />
+            {!isVoided && isConfirmed ? (
+              <InvoicePaymentStatusBadge status={invoice.payment_status} compact />
+            ) : null}
+          </div>
           <span className="shrink-0 text-xs font-semibold tabular-nums text-card-foreground">
             {formatInvoiceCurrency(invoice.invoice_amount)}
           </span>
@@ -110,6 +115,7 @@ const AccountInvoiceNavigatorPanel: React.FC<AccountInvoiceNavigatorPanelProps> 
   onInvoicePageChange,
   onSelectInvoice,
   className,
+  tourNavRowInvoiceId,
 }) => {
   return (
     <div
@@ -143,6 +149,7 @@ const AccountInvoiceNavigatorPanel: React.FC<AccountInvoiceNavigatorPanelProps> 
                 isSelected={selectedInvoiceId === inv.id}
                 linkedOrderNumber={invoiceOrderNumberMap.get(inv.id) ?? null}
                 onSelect={() => onSelectInvoice(inv.id)}
+                tourNavHighlight={tourNavRowInvoiceId != null && inv.id === tourNavRowInvoiceId}
               />
             ))}
           </div>

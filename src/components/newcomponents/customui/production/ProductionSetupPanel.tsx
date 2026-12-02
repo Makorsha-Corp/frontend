@@ -76,6 +76,18 @@ const ProductionSetupPanel: React.FC<ProductionSetupPanelProps> = ({
 }) => {
   const { t } = useTranslation('production');
   const [linesExpanded, setLinesExpanded] = useState(false);
+  const toggleLinesExpanded = () => setLinesExpanded((open) => !open);
+  const onLinesHeaderClick = (event: React.MouseEvent) => {
+    const target = event.target as HTMLElement;
+    if (target.closest('[data-production-line-add]')) return;
+    toggleLinesExpanded();
+  };
+  const onLinesHeaderKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggleLinesExpanded();
+    }
+  };
   const linesCountLabel = useMemo(() => {
     if (loadingLines) return null;
     const count = lines.length;
@@ -88,46 +100,49 @@ const ProductionSetupPanel: React.FC<ProductionSetupPanelProps> = ({
         <Card className="shrink-0 border-border">
           <CardContent className="p-0">
             <div
+              role="button"
+              tabIndex={0}
+              aria-expanded={linesExpanded}
               className={cn(
-                'flex shrink-0 items-center justify-between gap-3 px-4 py-2',
+                'flex w-full shrink-0 cursor-pointer items-center justify-between gap-3 px-4 py-2 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                 linesExpanded && 'border-b border-border',
               )}
+              onClick={onLinesHeaderClick}
+              onKeyDown={onLinesHeaderKeyDown}
             >
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left transition-colors hover:bg-muted/30 -mx-1 px-1 py-0.5"
-                onClick={() => setLinesExpanded((open) => !open)}
-                aria-expanded={linesExpanded}
-              >
+              <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-center gap-0.5">
+                  <span className="text-sm font-semibold text-foreground">{t('productionLines')}</span>
+                  <SetupHeaderInfo label={t('aboutLines')}>
+                    {t('aboutLinesBody')}
+                  </SetupHeaderInfo>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  data-production-line-add
+                  className="h-8 w-8 shrink-0 bg-brand-primary p-0 text-primary-foreground hover:bg-brand-primary-hover"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onAddStation();
+                  }}
+                  title={t('addProductionLine')}
+                  aria-label={t('addProductionLine')}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {linesCountLabel ? (
+                  <span className="text-xs text-muted-foreground tabular-nums">{linesCountLabel}</span>
+                ) : null}
                 <ChevronDown
                   className={cn(
                     'h-4 w-4 shrink-0 text-muted-foreground transition-transform',
                     linesExpanded && 'rotate-180',
                   )}
                 />
-                <div className="flex min-w-0 flex-1 items-center gap-0.5">
-                  <span className="text-sm font-semibold text-foreground">{t('productionLines')}</span>
-                  <SetupHeaderInfo label={t('aboutLines')}>
-                    {t('aboutLinesBody')}
-                  </SetupHeaderInfo>
-                  {linesCountLabel ? (
-                    <span className="ml-1 shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {linesCountLabel}
-                    </span>
-                  ) : null}
-                </div>
-              </button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={onAddStation}
-                title={t('addProductionLine')}
-                className="shrink-0"
-              >
-                <Plus className="mr-1 h-4 w-4" />
-                {t('addProductionLine')}
-              </Button>
+              </div>
             </div>
             {linesExpanded ? (
               <div className="max-h-[min(240px,32vh)] overflow-y-auto p-3">

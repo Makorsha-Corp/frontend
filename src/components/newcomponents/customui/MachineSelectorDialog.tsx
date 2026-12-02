@@ -42,6 +42,7 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Loader2, Search } from 'lucide-react';
 import { resolveFactoryId, useGlobalFactory } from '@/hooks/useGlobalFactoryContext';
+import { cn } from '@/lib/utils';
 
 /** Location labels for display in the parent form (factory has real abbreviation; section uses a short derived label — no `abbreviation` field on sections today). */
 export interface MachineSelectionContext {
@@ -79,8 +80,17 @@ export interface MachineSelectorDialogProps {
   titleDetail?: string;
   /** Omit or pass empty to hide; batch line picker skips color legend by default. */
   description?: string | null;
-  /** When set, list only these machines and hide factory/section pickers (requires `initialFactoryId`). */
+  /** When set, list only these machines (use with `initialFactoryId`). */
   allowedMachineIds?: number[];
+  /** Limit factory dropdown (picker UI still shown unless `hideFactorySectionPickers`). */
+  allowedFactoryIds?: number[];
+  /** Limit section dropdown when a factory is selected. */
+  allowedSectionIds?: number[];
+  /**
+   * When `allowedMachineIds` is set, hide factory/section pickers by default (production line picker).
+   * Pass `false` to keep pickers visible with restricted options (e.g. help tour).
+   */
+  hideFactorySectionPickers?: boolean;
   /** Per-machine free/scheduled badges for a planned window (optional). */
   occupancyByMachineId?: MachineScheduleOccupancyMap;
   /** In-progress batch per machine (busy-now tooltips). */
@@ -101,6 +111,14 @@ export interface MachineSelectorDialogProps {
   ) => void;
   /** Stage log being assigned (exempt from live-step conflict). */
   excludeStageLogId?: number;
+  /** Help tour: `data-help-tour` on dialog shell (driver.js pointer-events). */
+  shellDataHelpTour?: string;
+  /** Help tour: visual guide on this factory row in the factory dropdown. */
+  suggestedFactoryId?: number;
+  /** Help tour: replace API machine list (e.g. negative fake ids). */
+  machinesOverride?: Machine[];
+  /** Help tour: factory label in selection context when pickers are hidden. */
+  selectionContextFactoryAbbreviation?: string;
 }
 
 const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
@@ -116,6 +134,9 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
   titleDetail,
   description,
   allowedMachineIds,
+  allowedFactoryIds,
+  allowedSectionIds,
+  hideFactorySectionPickers,
   occupancyByMachineId,
   liveWorkByMachineId,
   plannedWindow,
@@ -125,9 +146,19 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
   productionMachinePickPolicy = 'soft',
   onRequestPickConfirmation,
   excludeStageLogId,
+  shellDataHelpTour,
+  suggestedFactoryId,
+  machinesOverride,
+  selectionContextFactoryAbbreviation,
 }) => {
+  const tourPickerSelectContentClass = shellDataHelpTour
+    ? 'help-guide-tour-select-content z-[1000000003]'
+    : undefined;
   const isMultiple = selectionMode === 'multiple';
-  const lineScoped = allowedMachineIds != null && allowedMachineIds.length > 0;
+  const machineAllowlistActive = Boolean(allowedMachineIds?.length);
+  const hideLocationPickers =
+    hideFactorySectionPickers ?? machineAllowlistActive;
+  const lineScoped = machineAllowlistActive && hideLocationPickers;
   const factoryLocked = isMultiple && initialFactoryId != null;
   const batchLinePicker = applyProductionPickPolicy && lineScoped && !isMultiple;
   const resolvedDescription =
@@ -160,6 +191,8 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
     { skip: !open || !factoryId }
   );
 
+  const useTourMachines = Boolean(machinesOverride?.length);
+
   const { data: machinesRaw = [], isLoading: machinesLoading } = useGetMachinesQuery(
     {
       skip: 0,
@@ -167,7 +200,7 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
       factory_id: factoryId,
       factory_section_id: sectionId,
     },
-    { skip: !open || !factoryId }
+    { skip: !open || !factoryId || useTourMachines }
   );
 
   useEffect(() => {
@@ -179,8 +212,13 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
       setDraftSelectedIds(new Set());
       return;
     }
-    setFactoryId(resolveFactoryId(initialFactoryId, globalFactory?.id ?? null));
-    setSectionId(initialSectionId);
+    const seedFactoryId =
+      machinesOverride?.[0]?.factory_id ??
+      (suggestedFactoryId != null
+        ? suggestedFactoryId
+        : resolveFactoryId(initialFactoryId, globalFactory?.id ?? null));
+    setFactoryId(seedFactoryId ?? undefined);
+    setSectionId(initialSectionId ?? machinesOverride?.[0]?.factory_section_id ?? undefined);
     setSearch('');
     setHighlighted(null);
     setDraftSelectedIds(new Set(selectedIds));
@@ -192,6 +230,32 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
     () => (allowedMachineIds?.length ? new Set(allowedMachineIds) : null),
     [allowedMachineIds],
   );
+
+  const allowedFactoryIdSet = useMemo(
+    () => (allowedFactoryIds?.length ? new Set(allowedFactoryIds) : null),
+    [allowedFactoryIds],
+  );
+
+  const allowedSectionIdSet = useMemo(
+    () => (allowedSectionIds?.length ? new Set(allowedSectionIds) : null),
+    [allowedSectionIds],
+  );
+
+  const factoryOptions = useMemo(() => {
+    let list = factories;
+    if (allowedFactoryIdSet) {
+      list = factories.filter((f) => allowedFactoryIdSet.has(f.id));
+    }
+    if (suggestedFactoryId != null && allowedFactoryIdSet) {
+      return [...list].sort((a, b) => a.id - b.id);
+    }
+    return list;
+  }, [factories, allowedFactoryIdSet, suggestedFactoryId]);
+
+  const sectionOptions = useMemo(() => {
+    if (!allowedSectionIdSet) return sections;
+    return sections.filter((s) => allowedSectionIdSet.has(s.id));
+  }, [sections, allowedSectionIdSet]);
 
   const batchPickContext: MachinePickContext | undefined = useMemo(() => {
     if (!applyProductionPickPolicy || !lineScoped) return undefined;
@@ -226,19 +290,28 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
   }, [batchPickContext]);
 
   const machines = useMemo(() => {
-    let list = activeMachines(machinesRaw);
+    const source = useTourMachines ? machinesOverride! : machinesRaw;
+    let list = activeMachines(source);
     if (allowedIdSet) {
       list = list.filter((m) => allowedIdSet.has(m.id));
     }
     return filterAndSortMachines(list, search);
-  }, [machinesRaw, search, allowedIdSet]);
+  }, [useTourMachines, machinesOverride, machinesRaw, search, allowedIdSet]);
+
+  useEffect(() => {
+    if (!open || !machineAllowlistActive || machines.length !== 1) return;
+    setHighlighted(machines[0]);
+  }, [open, machineAllowlistActive, machines]);
 
   const buildSelectionContext = (machine: Machine): MachineSelectionContext => {
     const factory = factories.find((f) => f.id === factoryId);
     const section = sectionId != null ? sections.find((s) => s.id === sectionId) : undefined;
     const machineSectionName = machine.factory_section_name?.trim();
     return {
-      factoryAbbreviation: factory?.abbreviation?.trim() || '—',
+      factoryAbbreviation:
+        selectionContextFactoryAbbreviation?.trim() ||
+        factory?.abbreviation?.trim() ||
+        '—',
       sectionAbbreviation: section
         ? deriveSectionAbbreviation(section.name)
         : machineSectionName
@@ -333,8 +406,10 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
           />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="__none__">All sections</SelectItem>
-          {sections.map((s) => (
+          {!allowedSectionIdSet || sectionOptions.length > 1 ? (
+            <SelectItem value="__none__">All sections</SelectItem>
+          ) : null}
+          {sectionOptions.map((s) => (
             <SelectItem key={s.id} value={s.id.toString()}>
               {s.name}
             </SelectItem>
@@ -346,7 +421,13 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(520px,78dvh)] w-full max-w-xl flex-col gap-0 overflow-hidden p-5 sm:p-6">
+      <DialogContent
+        data-help-tour={shellDataHelpTour}
+        className={cn(
+          'flex max-h-[min(520px,78dvh)] w-full max-w-xl flex-col gap-0 overflow-hidden p-5 sm:p-6',
+          shellDataHelpTour && 'z-[1000000002]',
+        )}
+      >
         <DialogHeader className="shrink-0 space-y-1 pb-4 text-left">
           <DialogTitle className="text-brand-heading">
             {titleDetail?.trim() ? (
@@ -368,10 +449,10 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
         </DialogHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
-          {!lineScoped && factoryLocked ? (
+          {!hideLocationPickers && factoryLocked ? (
             <div className="shrink-0">{sectionFilter}</div>
           ) : null}
-          {!lineScoped && !factoryLocked ? (
+          {!hideLocationPickers && !factoryLocked ? (
             <div className="grid shrink-0 grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Factory *</Label>
@@ -383,13 +464,24 @@ const MachineSelectorDialog: React.FC<MachineSelectorDialogProps> = ({
                   <SelectTrigger>
                     <SelectValue placeholder={factoriesLoading ? 'Loading…' : 'Select factory'} />
                   </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">Select factory…</SelectItem>
-                    {factories.map((f) => (
-                      <SelectItem key={f.id} value={f.id.toString()}>
-                        {f.name} ({f.abbreviation})
-                      </SelectItem>
-                    ))}
+                  <SelectContent className={cn(tourPickerSelectContentClass)}>
+                    {!allowedFactoryIdSet || factoryOptions.length > 1 ? (
+                      <SelectItem value="__none__">Select factory…</SelectItem>
+                    ) : null}
+                    {factoryOptions.map((f) => {
+                      const isTourSuggestedFactory =
+                        suggestedFactoryId != null && f.id === suggestedFactoryId;
+                      return (
+                        <SelectItem
+                          key={f.id}
+                          value={f.id.toString()}
+                          className={cn(isTourSuggestedFactory && 'tour-suggested-select-option')}
+                          data-tour-suggested-option={isTourSuggestedFactory ? 'true' : undefined}
+                        >
+                          {f.name} ({f.abbreviation})
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
               </div>

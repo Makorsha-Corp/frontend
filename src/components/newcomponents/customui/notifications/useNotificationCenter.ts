@@ -12,7 +12,9 @@ import {
   useMarkNotificationsReadMutation,
 } from '@/features/notifications/notificationsApi';
 import { transformBackendNotification } from './notificationTransform';
+import { shouldHideTourSampleBackendNotification } from './notificationTourSampleFilter';
 import { useNotificationStream } from './useNotificationStream';
+import { appToast } from '@/lib/appToast';
 import { showNotificationPopup } from '@/lib/showNotificationPopup';
 
 export const READ_IDS_KEY = 'erp-notification-read-ids';
@@ -86,6 +88,7 @@ export function useNotificationCenter(): NotificationCenterState {
     () =>
       (backendData?.items ?? [])
         .filter((n) => !dismissedIds.has(`api_${n.id}`))
+        .filter((n) => !shouldHideTourSampleBackendNotification(n))
         .map(transformBackendNotification),
     [backendData, dismissedIds]
   );
@@ -162,12 +165,17 @@ export function useNotificationCenter(): NotificationCenterState {
   }, [markBackendRead]);
 
   useEffect(() => {
+    for (const n of backendData?.items ?? []) {
+      if (!shouldHideTourSampleBackendNotification(n)) continue;
+      appToast.dismiss(`notification-api_${n.id}`);
+    }
+
     if (!backendData?.items.length || pendingToastIdsRef.current.size === 0) return;
 
     const resolved: AppNotification[] = [];
     for (const id of pendingToastIdsRef.current) {
       const item = backendData.items.find((n) => n.id === id);
-      if (item) {
+      if (item && !shouldHideTourSampleBackendNotification(item)) {
         resolved.push(transformBackendNotification(item));
         pendingToastIdsRef.current.delete(id);
       }

@@ -34,6 +34,8 @@ export interface WoWorkflowChecklistProps {
   onCompleteAsPlanned?: () => void;
   isCompletingAsPlanned?: boolean;
   className?: string;
+  startButtonId?: string;
+  markCompleteButtonId?: string;
 }
 
 function StepCircle({ state }: { state: StepVisualState }) {
@@ -134,6 +136,8 @@ const WoWorkflowChecklist: React.FC<WoWorkflowChecklistProps> = ({
   onCompleteAsPlanned,
   isCompletingAsPlanned = false,
   className,
+  startButtonId,
+  markCompleteButtonId,
 }) => {
   const phase = derivePhase(order, approvalSummary);
   const showCompleteAsPlanned = canCompleteWorkOrderAsPlanned(
@@ -215,6 +219,7 @@ const WoWorkflowChecklist: React.FC<WoWorkflowChecklistProps> = ({
                     <TooltipTrigger asChild>
                       <Button
                         type="button"
+                        id={startButtonId}
                         size="sm"
                         className="bg-brand-primary hover:bg-brand-primary-hover"
                         disabled={!onStart || isStarting || isCompletingAsPlanned}
@@ -286,6 +291,7 @@ const WoWorkflowChecklist: React.FC<WoWorkflowChecklistProps> = ({
               <div className="ml-10">
                 <Button
                   type="button"
+                  id={markCompleteButtonId}
                   size="sm"
                   className="bg-brand-primary hover:bg-brand-primary-hover"
                   disabled={!onComplete || isCompleting}

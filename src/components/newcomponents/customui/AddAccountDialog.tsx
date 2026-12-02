@@ -1,4 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import {
+  ACCOUNT_TOUR_ACCOUNT_NAME,
+  ACCOUNT_TOUR_SUPPLIER_TAG_CODE,
+} from '@/features/helpGuides/accountTourCreateSeed';
+import {
+  HELP_GUIDE_ACCOUNT_CREATE_DONE_EVENT,
+  HELP_GUIDE_ACCOUNT_CREATE_SUBMIT_EVENT,
+  HELP_GUIDE_ACCOUNT_TOUR_AUTOFILL_EVENT,
+} from '@/features/helpGuides/helpGuideSession';
 import {
   Dialog,
   DialogContent,
@@ -19,12 +28,16 @@ interface AddAccountDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultTagCode?: string;  // Pre-select tag when adding from a tab (supplier, vendor, client, etc..)
+  tourCreateMode?: boolean;
+  onTourFakeSaved?: () => void;
 }
 
 const AddAccountDialog: React.FC<AddAccountDialogProps> = ({
   open,
   onOpenChange,
   defaultTagCode,
+  tourCreateMode = false,
+  onTourFakeSaved,
 }) => {
   const [name, setName] = useState('');
   const [accountCode, setAccountCode] = useState('');
@@ -88,8 +101,36 @@ const AddAccountDialog: React.FC<AddAccountDialogProps> = ({
     setSelectedTagIds((prev) => prev.filter((id) => id !== tagId));
   };
 
+  const runTourFakeSave = React.useCallback(() => {
+    onTourFakeSaved?.();
+    appToast.success('Account created successfully');
+    onOpenChange(false);
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_ACCOUNT_CREATE_DONE_EVENT));
+  }, [onOpenChange, onTourFakeSaved]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !open) return;
+    const onAutofill = () => {
+      setName(ACCOUNT_TOUR_ACCOUNT_NAME);
+      const supplier = tags.find((t) => t.tag_code === ACCOUNT_TOUR_SUPPLIER_TAG_CODE);
+      if (supplier) setSelectedTagIds([supplier.id]);
+    };
+    const onSubmit = () => runTourFakeSave();
+    window.addEventListener(HELP_GUIDE_ACCOUNT_TOUR_AUTOFILL_EVENT, onAutofill);
+    window.addEventListener(HELP_GUIDE_ACCOUNT_CREATE_SUBMIT_EVENT, onSubmit);
+    return () => {
+      window.removeEventListener(HELP_GUIDE_ACCOUNT_TOUR_AUTOFILL_EVENT, onAutofill);
+      window.removeEventListener(HELP_GUIDE_ACCOUNT_CREATE_SUBMIT_EVENT, onSubmit);
+    };
+  }, [tourCreateMode, open, tags, runTourFakeSave]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (tourCreateMode) {
+      runTourFakeSave();
+      return;
+    }
 
     if (!name.trim()) {
       appToast.error('Account name is required');
@@ -171,6 +212,7 @@ const AddAccountDialog: React.FC<AddAccountDialogProps> = ({
                   </Label>
                   <Input
                     id="account-name"
+                    data-help-tour={tourCreateMode ? 'accounts.tour-create.name' : undefined}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. ABC Supplies Inc."
@@ -235,7 +277,10 @@ const AddAccountDialog: React.FC<AddAccountDialogProps> = ({
                 </div>
               </div>
 
-              <div className="min-w-0 border-t border-border pt-4 lg:border-t-0 lg:border-l lg:pl-5 lg:pt-0">
+              <div
+                className="min-w-0 border-t border-border pt-4 lg:border-t-0 lg:border-l lg:pl-5 lg:pt-0"
+                data-help-tour={tourCreateMode ? 'accounts.tour-create.tags' : undefined}
+              >
                 <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
                   <Label>Tags (Optional)</Label>
                   <div
@@ -325,6 +370,7 @@ const AddAccountDialog: React.FC<AddAccountDialogProps> = ({
               size="sm"
               className="bg-brand-primary hover:bg-brand-primary-hover"
               disabled={isLoading}
+              data-help-tour={tourCreateMode ? 'accounts.tour-create.submit' : undefined}
             >
               {isLoading ? (
                 <>

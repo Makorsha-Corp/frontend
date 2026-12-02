@@ -165,6 +165,15 @@ import {
   Loader2,
   ChevronDown,
 } from 'lucide-react';
+import HelpGuidePageReplayButton from '@/components/newcomponents/customui/helpGuides/HelpGuidePageReplayButton';
+import ProductionTourShell from '@/components/newcomponents/customui/helpGuides/ProductionTourShell';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
+import { useTourSampleDetail } from '@/features/helpGuides/useTourPreview';
+import {
+  ProductionTourSnapshotProvider,
+  useProductionTourSnapshot,
+} from '@/features/helpGuides/productionTourSnapshot';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip as RechartsTooltip } from 'recharts';
 import { appToast } from '@/lib/appToast';
 import ProductionStartEarlierFields from '@/components/newcomponents/customui/production/ProductionStartEarlierFields';
@@ -237,7 +246,7 @@ function toFiniteNumber(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-const ProductionPage: React.FC = () => {
+const ProductionPageLive: React.FC = () => {
   const { t } = useTranslation('production');
   const { t: tc } = useTranslation('common');
   const isLgScreen = useIsLgScreen();
@@ -1043,12 +1052,14 @@ const ProductionPage: React.FC = () => {
             desktopActions={
               activeTab === 'batches' ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.production} />
                   {productionHeaderFiltersControl}
                   {batchSearchHeaderControl}
                   {runsHeaderControls}
                 </div>
               ) : activeTab === 'setup' ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.production} />
                   {productionHeaderFiltersControl}
                   <ProductionSetupSearchBar
                     searchQuery={setupSearchQuery}
@@ -1058,6 +1069,7 @@ const ProductionPage: React.FC = () => {
                 </div>
               ) : activeTab === 'overview' ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.production} />
                   {productionHeaderFiltersControl}
                   {batchSearchHeaderControl}
                 </div>
@@ -1066,6 +1078,7 @@ const ProductionPage: React.FC = () => {
             mobileActions={
               activeTab === 'setup' ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.production} compact />
                   {productionHeaderFiltersControl}
                   <ProductionSetupSearchBar
                     searchQuery={setupSearchQuery}
@@ -1075,6 +1088,7 @@ const ProductionPage: React.FC = () => {
                 </div>
               ) : activeTab === 'overview' || activeTab === 'batches' ? (
                 <div className="flex flex-wrap items-center justify-end gap-2">
+                  <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.production} compact />
                   {productionHeaderFiltersControl}
                   {batchSearchHeaderControl}
                 </div>
@@ -1628,7 +1642,11 @@ const AddEditLineDialog: React.FC<AddEditLineDialogProps> = ({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {tc('cancel')}
             </Button>
-            <Button type="submit" disabled={isCreating || isUpdating}>
+            <Button
+              type="submit"
+              disabled={isCreating || isUpdating}
+              className="bg-brand-primary hover:bg-brand-primary-hover"
+            >
               {(isCreating || isUpdating) && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               {line ? t('update') : t('create')}
             </Button>
@@ -1810,7 +1828,11 @@ const AddEditFormulaDialog: React.FC<AddEditFormulaDialogProps> = ({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {tc('cancel')}
             </Button>
-            <Button type="submit" disabled={isCreating || isCopying || isUpdating}>
+            <Button
+              type="submit"
+              disabled={isCreating || isCopying || isUpdating}
+              className="bg-brand-primary hover:bg-brand-primary-hover"
+            >
               {(isCreating || isCopying || isUpdating) && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               {formula ? t('update') : t('create')}
             </Button>
@@ -2770,7 +2792,11 @@ const AddBatchDialog: React.FC<AddBatchDialogProps> = ({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {tc('cancel')}
             </Button>
-            <Button type="submit" disabled={isCreating || isCreatingProgram}>
+            <Button
+              type="submit"
+              disabled={isCreating || isCreatingProgram}
+              className="bg-brand-primary hover:bg-brand-primary-hover"
+            >
               {(isCreating || isCreatingProgram) && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               {batchMode === 'recurring' ? t('createProgram') : t('create')}
             </Button>
@@ -3151,5 +3177,34 @@ const StartBatchDialog: React.FC<StartBatchDialogProps> = ({
     </>
   );
 };
+
+const ProductionPageGate: React.FC = () => {
+  const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.production]);
+  const { clear } = useProductionTourSnapshot();
+  const tourWasActiveRef = React.useRef(false);
+
+  useAutoHelpGuide({
+    tourId: HELP_GUIDE_TOUR_ID.production,
+    when: true,
+  });
+
+  useEffect(() => {
+    if (!tourSample.tourActive && tourWasActiveRef.current && !tourSample.postTourExplore) {
+      clear();
+    }
+    tourWasActiveRef.current = tourSample.tourActive;
+  }, [clear, tourSample.postTourExplore, tourSample.tourActive]);
+
+  if (tourSample.tourActive || tourSample.postTourExplore) {
+    return <ProductionTourShell />;
+  }
+  return <ProductionPageLive />;
+};
+
+const ProductionPage: React.FC = () => (
+  <ProductionTourSnapshotProvider>
+    <ProductionPageGate />
+  </ProductionTourSnapshotProvider>
+);
 
 export default ProductionPage;

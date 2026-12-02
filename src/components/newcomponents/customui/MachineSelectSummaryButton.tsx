@@ -31,6 +31,8 @@ export interface MachineSelectSummaryButtonProps {
   className?: string;
   disabled?: boolean;
   id?: string;
+  /** `data-help-tour` anchor for in-app guide spotlight. */
+  helpTourTarget?: string;
 }
 
 const baseClassName =
@@ -55,6 +57,7 @@ export const MachineSelectSummaryButton = React.forwardRef<
     className,
     disabled = false,
     id,
+    helpTourTarget,
   },
   ref,
 ) {
@@ -66,6 +69,7 @@ export const MachineSelectSummaryButton = React.forwardRef<
       ref={ref}
       type="button"
       id={id}
+      data-help-tour={helpTourTarget}
       onClick={onClick}
       aria-label={ariaLabel}
       disabled={disabled}

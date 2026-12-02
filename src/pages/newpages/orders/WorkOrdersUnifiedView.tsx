@@ -62,9 +62,39 @@ import { normalizeLocationSlice } from '@/lib/machinesLocationFilters';
 import type { WorkOrder } from '@/types/workOrder';
 import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
 import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
-import { useResetSelectionWhenTourStarts, useTourSampleDetail } from '@/features/helpGuides/useTourPreview';
-import { TourSampleListRow } from '@/components/newcomponents/customui/helpGuides/TourSampleChrome';
-import WorkOrderTourSampleDetail from '@/components/newcomponents/customui/helpGuides/WorkOrderTourSampleDetail';
+import {
+  useOpenWorkFooterOnTourEvent,
+  useOpenManageWorkTemplatesOnTourEvent,
+  useCloseManageWorkTemplatesOnTourEvent,
+  useOpenManageWorkRecurringsOnTourEvent,
+  useCloseManageWorkRecurringsOnTourEvent,
+  useResetSelectionWhenTourStarts,
+  useTourSampleDetail,
+} from '@/features/helpGuides/useTourPreview';
+import WorkOrderTourSampleList from '@/components/newcomponents/customui/helpGuides/WorkOrderTourSampleList';
+import WorkOrderTourDetailPanel from '@/components/newcomponents/customui/helpGuides/WorkOrderTourDetailPanel';
+import {
+  useWorkTourSnapshot,
+} from '@/features/helpGuides/workTourSnapshot';
+import { WORK_TOUR_ORDER_ID } from '@/features/helpGuides/workTourSnapshotModel';
+import {
+  HELP_GUIDE_TOUR_WORK_SAMPLE_ROW_CLICK_EVENT,
+  HELP_GUIDE_WORK_CREATE_DONE_EVENT,
+  setPostTourSampleExplore,
+} from '@/features/helpGuides/helpGuideSession';
+import {
+  WORK_TOUR_FAKE_FACTORY_ID,
+  WORK_TOUR_FAKE_MACHINE_ID,
+  buildWorkTourCreateConfigFromPreset,
+  buildWorkTourStubMachine,
+  buildWorkTourStubMember,
+  buildWorkTourStubWorkOrderType,
+} from '@/features/helpGuides/workTourCreateSeed';
+import { WORK_TOUR_PRESET } from '@/features/helpGuides/workTourPreset';
+import {
+  WORK_TOUR_PROGRAM_ID,
+  buildWorkTourSampleProgram,
+} from '@/features/helpGuides/workTourProgramSample';
 
 export interface WorkOrdersUnifiedViewProps {
   defaultMachineId?: number | null;
@@ -82,6 +112,7 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
   const [footerDrawerOpen, setFooterDrawerOpen] = useState(false);
   const [templatesManagerOpen, setTemplatesManagerOpen] = useState(false);
   const [recurringProgramsOpen, setRecurringProgramsOpen] = useState(false);
+  const [tourProgramPreview, setTourProgramPreview] = useState(false);
   const [factoryPickerOpen, setFactoryPickerOpen] = useState(false);
   const {
     highlighted: factoryPickerHighlight,
@@ -351,6 +382,13 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
   });
 
   const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.workOrders]);
+  const {
+    state: tourSnapshot,
+    seed: seedTourSnapshot,
+    clear: clearTourSnapshot,
+  } = useWorkTourSnapshot();
+  const tourWasActiveRef = useRef(false);
+  const sampleOpenWasRef = useRef(false);
 
   useEffect(() => {
     if (sheetData === undefined) return;
@@ -405,11 +443,60 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
     }
   }, [resolvedFactoryId, dismissFactoryPickerHighlight]);
 
+  const workOrdersTourActive = tourSample.tourActive && activeTab === 'workOrders';
+
+  const workTourCreateConfig = useMemo(
+    () => (workOrdersTourActive ? buildWorkTourCreateConfigFromPreset() : null),
+    [workOrdersTourActive],
+  );
+
+  const tourFooterFactoryId = useMemo(() => {
+    if (!workOrdersTourActive) return null;
+    return factories[0]?.id ?? WORK_TOUR_FAKE_FACTORY_ID;
+  }, [workOrdersTourActive, factories]);
+
+  const footerMachines = useMemo(() => {
+    if (!workOrdersTourActive || workspace?.id == null || tourFooterFactoryId == null) {
+      return machinesInScope;
+    }
+    const factoryForStub =
+      tourFooterFactoryId === WORK_TOUR_FAKE_FACTORY_ID ? 1 : tourFooterFactoryId;
+    return [buildWorkTourStubMachine(workspace.id, factoryForStub)];
+  }, [workOrdersTourActive, workspace?.id, tourFooterFactoryId, machinesInScope]);
+
+  const footerWorkOrderTypes = useMemo(() => {
+    if (!workOrdersTourActive || workspace?.id == null) return workOrderTypes;
+    return [buildWorkTourStubWorkOrderType(workspace.id)];
+  }, [workOrdersTourActive, workspace?.id, workOrderTypes]);
+
+  const footerMembers = useMemo(() => {
+    if (!workOrdersTourActive || workspace?.id == null) return members;
+    return [buildWorkTourStubMember(workspace.id)];
+  }, [workOrdersTourActive, workspace?.id, members]);
+
+  const footerFactoryIdForRender = workOrdersTourActive ? tourFooterFactoryId : resolvedFactoryId;
+  const footerFactoryLabelForRender = workOrdersTourActive
+    ? tourFooterFactoryId === WORK_TOUR_FAKE_FACTORY_ID
+      ? WORK_TOUR_PRESET.factoryLabel
+      : factoryLabel
+    : factoryLabel;
+
   const focusFooterForAdd = useCallback(() => {
+    if (workOrdersTourActive) {
+      const wasOpen = footerDrawerOpen;
+      setFooterDrawerOpen(true);
+      if (wasOpen) pulseFooterHighlight();
+      requestAnimationFrame(() => {
+        footerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+      return;
+    }
     if (resolvedFactoryId == null) {
       promptFactorySelect();
       return;
     }
+    setTemplatesManagerOpen(false);
+    setRecurringProgramsOpen(false);
     const wasOpen = footerDrawerOpen;
     setFooterDrawerOpen(true);
     if (wasOpen) {
@@ -418,7 +505,142 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
     requestAnimationFrame(() => {
       footerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
-  }, [resolvedFactoryId, promptFactorySelect, pulseFooterHighlight, footerDrawerOpen]);
+  }, [
+    workOrdersTourActive,
+    resolvedFactoryId,
+    promptFactorySelect,
+    pulseFooterHighlight,
+    footerDrawerOpen,
+  ]);
+
+  useOpenWorkFooterOnTourEvent(focusFooterForAdd);
+
+  const openTourTemplatesManager = useCallback(() => {
+    setRecurringProgramsOpen(false);
+    setTemplatesManagerOpen(true);
+  }, []);
+
+  const openTourRecurringsManager = useCallback(() => {
+    setTemplatesManagerOpen(false);
+    setRecurringProgramsOpen(true);
+  }, []);
+
+  useOpenManageWorkTemplatesOnTourEvent(openTourTemplatesManager);
+  useCloseManageWorkTemplatesOnTourEvent(setTemplatesManagerOpen);
+  useOpenManageWorkRecurringsOnTourEvent(openTourRecurringsManager);
+  useCloseManageWorkRecurringsOnTourEvent(setRecurringProgramsOpen);
+
+  const seedSnapshotIfNeeded = useCallback(
+    (assignedTo?: string | null) => {
+      if (tourSnapshot.active) return;
+      if (workspace?.id == null || user?.id == null) return;
+      seedTourSnapshot({
+        workspaceId: workspace.id,
+        userId: user.id,
+        userName: user.name ?? user.email ?? null,
+        assignedTo: assignedTo?.trim() || null,
+      });
+    },
+    [tourSnapshot.active, workspace?.id, user, seedTourSnapshot],
+  );
+
+  useEffect(() => {
+    if (!workOrdersTourActive) return;
+    const onCreate = (event: Event) => {
+      const assignedTo = (event as CustomEvent<{ assignedTo?: string }>).detail?.assignedTo;
+      setFooterDrawerOpen(false);
+      setTourProgramPreview(true);
+      seedSnapshotIfNeeded(assignedTo);
+    };
+    window.addEventListener(HELP_GUIDE_WORK_CREATE_DONE_EVENT, onCreate);
+    return () => window.removeEventListener(HELP_GUIDE_WORK_CREATE_DONE_EVENT, onCreate);
+  }, [workOrdersTourActive, seedSnapshotIfNeeded]);
+
+  const tourSampleProgram = useMemo(() => {
+    if (!tourProgramPreview || workspace?.id == null || user?.id == null) return null;
+    const factoryId = footerFactoryIdForRender ?? WORK_TOUR_FAKE_FACTORY_ID;
+    return buildWorkTourSampleProgram({
+      workspaceId: workspace.id,
+      factoryId,
+      machineId: WORK_TOUR_FAKE_MACHINE_ID,
+      createdBy: user.id,
+    });
+  }, [tourProgramPreview, workspace?.id, user?.id, footerFactoryIdForRender]);
+
+  useEffect(() => {
+    if (!tourSample.sampleOpen) {
+      sampleOpenWasRef.current = false;
+      return;
+    }
+    const wasOpen = sampleOpenWasRef.current;
+    sampleOpenWasRef.current = true;
+    if (wasOpen) return;
+    seedSnapshotIfNeeded();
+  }, [tourSample.sampleOpen, seedSnapshotIfNeeded]);
+
+  const exitPostTourSampleExplore = useCallback(() => {
+    setPostTourSampleExplore(false);
+    tourSample.closeSample();
+    clearTourSnapshot();
+  }, [clearTourSnapshot, tourSample]);
+
+  const postTourExploreToastShownRef = useRef(false);
+
+  useEffect(() => {
+    if (!tourSample.postTourExplore) {
+      postTourExploreToastShownRef.current = false;
+      return;
+    }
+    if (postTourExploreToastShownRef.current) return;
+    postTourExploreToastShownRef.current = true;
+    appToast.success('Tour complete — explore the sample work order. Pick another order when you are done.');
+  }, [tourSample.postTourExplore]);
+
+  useEffect(() => {
+    const active = tourSample.tourActive && activeTab === 'workOrders';
+    if (active === tourWasActiveRef.current) return;
+    tourWasActiveRef.current = active;
+
+    if (active) {
+      setPostTourSampleExplore(false);
+      tourSample.closeSample();
+      sampleOpenWasRef.current = false;
+      clearTourSnapshot();
+      setTourProgramPreview(false);
+      setFooterDrawerOpen(false);
+      setSelectedOrderId(null);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('orderId');
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+
+    if (tourSample.postTourExplore) {
+      setFooterDrawerOpen(false);
+    }
+  }, [
+    tourSample.tourActive,
+    tourSample.postTourExplore,
+    tourSample,
+    activeTab,
+    clearTourSnapshot,
+    setSearchParams,
+  ]);
+
+  useEffect(() => {
+    if (!tourSample.postTourExplore) return;
+    if (selectedOrderId != null && selectedOrderId !== WORK_TOUR_ORDER_ID) {
+      exitPostTourSampleExplore();
+    }
+  }, [tourSample.postTourExplore, selectedOrderId, exitPostTourSampleExplore]);
+
+  const showTourSampleDetail =
+    (tourSample.sampleOpen || tourSample.postTourExplore) && activeTab === 'workOrders';
 
   const chipHandlers = useMemo(
     () => ({
@@ -508,7 +730,11 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
   );
 
   const workOrdersTourListOnly =
-    tourSample.tourActive && activeTab === 'workOrders' && !tourSample.sampleOpen && !selectedOrder;
+    tourSample.tourActive &&
+    activeTab === 'workOrders' &&
+    !tourSample.sampleOpen &&
+    !selectedOrder &&
+    !tourSample.postTourExplore;
 
   const listEmptyActions = (
     <Button type="button" size="sm" onClick={focusFooterForAdd}>
@@ -601,13 +827,16 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-help-tour="work-orders.list">
         {workOrdersTourListOnly ? (
-          <TourSampleListRow
-            title="Sample work order"
-            subtitle="Preview only — not saved"
-            selected={false}
+          <WorkOrderTourSampleList
+            assignedTo={tourSnapshot.order.assigned_to}
+            currentUserId={user?.id ?? null}
+            members={footerMembers}
             onSelect={() => {
               setSelectedOrder(null);
               tourSample.openSample();
+              if (workOrdersTourActive) {
+                window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_WORK_SAMPLE_ROW_CLICK_EVENT));
+              }
             }}
           />
         ) : null}
@@ -619,8 +848,8 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
               Retry
             </Button>
           </div>
-        ) : tourSample.sampleOpen && activeTab === 'workOrders' ? (
-          <WorkOrderTourSampleDetail />
+        ) : showTourSampleDetail ? (
+          <WorkOrderTourDetailPanel />
         ) : selectedOrder ? (
           <WorkOrderDetailPanel
             order={selectedOrder}
@@ -685,10 +914,10 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
         )}
       </div>
 
-      {!selectedOrder && footerDrawerOpen ? (
+      {!selectedOrder && !showTourSampleDetail && footerDrawerOpen ? (
         <SheetLogEntryFooter
           ref={footerRef}
-          key={`footer-${sectionId ?? 'none'}-${defaultMachineId ?? 'none'}`}
+          key={`footer-${sectionId ?? 'none'}-${defaultMachineId ?? 'none'}-${workOrdersTourActive ? 'tour' : 'live'}`}
           open
           highlight={footerHighlight}
           onHighlightDismiss={dismissFooterHighlight}
@@ -697,19 +926,20 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
             if (!nextOpen) dismissFooterHighlight();
           }}
           sheetDate={logEntryDate}
-          factoryId={resolvedFactoryId}
-          factoryLabel={factoryLabel}
+          factoryId={footerFactoryIdForRender}
+          factoryLabel={footerFactoryLabelForRender}
           sectionId={sectionId ?? null}
-          machines={machinesInScope}
-          workOrderTypes={workOrderTypes}
+          machines={footerMachines}
+          workOrderTypes={footerWorkOrderTypes}
           partItems={items}
           templates={templates}
           accounts={accounts}
-          members={members}
+          members={footerMembers}
           defaultMachineId={defaultMachineId}
           slotCheckOrders={slotCheckOrders}
           onSuccess={() => refetch()}
-          onRequestFactorySelect={promptFactorySelect}
+          onRequestFactorySelect={workOrdersTourActive ? undefined : promptFactorySelect}
+          tourCreateConfig={workTourCreateConfig}
         />
       ) : null}
 
@@ -734,6 +964,8 @@ const WorkOrdersUnifiedView: React.FC<WorkOrdersUnifiedViewProps> = ({
         sections={sections}
         onProgramsChanged={refetch}
         onOpenWorkOrder={(id) => setSelectedOrder(id)}
+        tourSampleProgram={tourSampleProgram}
+        tourSampleProgramMarkerId={tourProgramPreview ? WORK_TOUR_PROGRAM_ID : null}
       />
     </div>
   );

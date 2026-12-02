@@ -23,6 +23,7 @@ export interface TrWorkflowChecklistProps {
   onScrollToManageApprovals?: () => void;
   onMarkComplete?: () => void;
   isMarkingComplete?: boolean;
+  markCompleteButtonId?: string;
   className?: string;
 }
 
@@ -161,6 +162,7 @@ const TrWorkflowChecklist: React.FC<TrWorkflowChecklistProps> = ({
   onScrollToManageApprovals,
   onMarkComplete,
   isMarkingComplete = false,
+  markCompleteButtonId,
   className,
 }) => {
   const progress = getTrChecklistProgress(order, items, approvalSummary);
@@ -232,6 +234,7 @@ const TrWorkflowChecklist: React.FC<TrWorkflowChecklistProps> = ({
               <div className="ml-10">
                 <Button
                   type="button"
+                  id={markCompleteButtonId}
                   size="sm"
                   className="bg-brand-primary hover:bg-brand-primary-hover"
                   disabled={!onMarkComplete || isMarkingComplete || items.length === 0}

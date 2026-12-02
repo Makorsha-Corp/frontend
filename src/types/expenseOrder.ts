@@ -1,4 +1,5 @@
 import type { OrderHubRecentSummary, ExpenseOrderFinancialSnapshot } from './orderHub';
+import type { OrderTemplateItem } from './orderTemplate';
 
 export interface ExpenseOrderItem {
   id: number;
@@ -44,6 +45,14 @@ export interface ExpenseOrder {
   void_note: string | null;
   voided_at: string | null;
   voided_by: number | null;
+  is_tour_sample?: boolean;
+}
+
+/** `GET /expense-orders/tour-sample/` includes hidden template metadata for the help tour. */
+export interface ExpenseTourSample extends ExpenseOrder {
+  tour_template_id: number;
+  tour_template_name: string;
+  tour_template_items: OrderTemplateItem[];
 }
 
 export interface CreateExpenseOrderItem {

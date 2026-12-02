@@ -456,10 +456,13 @@ const SetupRecipeWorkspace: React.FC<SetupRecipeWorkspaceProps> = ({
 
           </div>
 
-          <Button type="button" size="sm" variant="outline" onClick={onAddRecipe}>
-
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 w-8 shrink-0 bg-brand-primary p-0 text-primary-foreground hover:bg-brand-primary-hover"
+            onClick={onAddRecipe}
+          >
             <Plus className="h-4 w-4" />
-
           </Button>
 
         </div>

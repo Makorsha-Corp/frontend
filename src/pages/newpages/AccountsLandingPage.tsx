@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import AppShellHeader, {
@@ -6,8 +7,11 @@ import AppShellHeader, {
   appShellHeaderControlClass,
   appShellHeaderIconTileClass,
   appShellHeaderLeftGroupClass,
+  appShellHeaderScopeSeparatorClass,
   appShellHeaderTitleClass,
 } from '@/components/newcomponents/customui/AppShellHeader';
+import { Breadcrumb, BreadcrumbItem, BreadcrumbList } from '@/components/ui/breadcrumb';
+import { formatInvLabel } from '@/components/newcomponents/customui/accounts/invoiceDisplayUtils';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,7 +36,9 @@ import {
   ArrowUpRight,
   LayoutDashboard,
   Settings2,
+  ChevronLeft,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { ReferenceId } from '@/components/newcomponents/customui/ReferenceId';
 import AddAccountDialog from '@/components/newcomponents/customui/AddAccountDialog';
 import EditAccountDialog from '@/components/newcomponents/customui/EditAccountDialog';
@@ -43,6 +49,25 @@ import { appToast } from '@/lib/appToast';
 import { API_LIMITS } from '@/constants/apiLimits';
 import { resolveClampedPage } from '@/pages/newpages/orders/orderHubApiParams';
 import ListPagePagination from '@/components/newcomponents/customui/ListPagePagination';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
+import {
+  useOpenCreateAccountOnTourEvent,
+  useTourSampleDetail,
+} from '@/features/helpGuides/useTourPreview';
+import {
+  AccountTourSnapshotProvider,
+  useAccountTourSnapshot,
+} from '@/features/helpGuides/accountTourSnapshot';
+import { isAccountTourSnapshotAccountId } from '@/features/helpGuides/accountTourSnapshotModel';
+import {
+  HELP_GUIDE_SAMPLE_ROW_ATTR,
+  HELP_GUIDE_TOUR_ACCOUNT_SAMPLE_ROW_CLICK_EVENT,
+} from '@/features/helpGuides/helpGuideSession';
+import AccountTourSampleHubRow from '@/components/newcomponents/customui/helpGuides/AccountTourSampleHubRow';
+import AccountTourWorkspace from '@/components/newcomponents/customui/helpGuides/AccountTourWorkspace';
+import HelpGuidePageReplayButton from '@/components/newcomponents/customui/helpGuides/HelpGuidePageReplayButton';
+import { useAppSelector } from '@/app/hooks';
 
 const SECTION_CONFIG = [
   { path: 'overview', label: 'Overview', icon: LayoutDashboard, kind: 'all_accounts' as const },
@@ -54,7 +79,16 @@ export type AccountsHubSectionPath = (typeof SECTION_CONFIG)[number]['path'];
 
 const hubSectionFromPath = (path: AccountsHubSectionPath): AccountsHubSection => path;
 
-const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }> = ({
+const hubSwapTransition = { duration: 0.2, ease: [0.4, 0, 0.2, 1] } as const;
+
+const hubContentMotion = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0 },
+  transition: hubSwapTransition,
+} as const;
+
+const AccountsLandingPageInner: React.FC<{ initialSection?: AccountsHubSectionPath }> = ({
   initialSection,
 }) => {
   const { t } = useTranslation('accounts');
@@ -73,6 +107,79 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
   const [accountPage, setAccountPage] = useState(1);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const navigate = useNavigate();
+  const { workspace, user } = useAppSelector((s) => s.auth);
+
+  const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.accounts]);
+  const {
+    state: tourSnapshot,
+    seed: seedTourSnapshot,
+    registerFakeAccount,
+    openWorkspace,
+    selectInvoice: selectTourInvoice,
+    clear: clearTourSnapshot,
+  } = useAccountTourSnapshot();
+
+  useOpenCreateAccountOnTourEvent(setIsAddDialogOpen);
+
+  useEffect(() => {
+    if (!tourSample.tourActive) {
+      setIsAddDialogOpen(false);
+    }
+  }, [tourSample.tourActive]);
+
+  useEffect(() => {
+    if (!tourSample.tourActive) return;
+    if (tourSnapshot.active) return;
+    if (workspace?.id == null || user?.id == null) return;
+    seedTourSnapshot({
+      workspaceId: workspace.id,
+      userId: user.id,
+      userName: user.name ?? user.email ?? null,
+    });
+  }, [tourSample.tourActive, tourSnapshot.active, workspace?.id, user, seedTourSnapshot]);
+
+  const tourWasActiveRef = useRef(false);
+  useEffect(() => {
+    if (!tourSample.tourActive && tourWasActiveRef.current && !tourSample.postTourExplore) {
+      clearTourSnapshot();
+    }
+    tourWasActiveRef.current = tourSample.tourActive;
+  }, [tourSample.tourActive, tourSample.postTourExplore, clearTourSnapshot]);
+
+  useEffect(() => {
+    if (!tourSample.tourActive && !tourSample.postTourExplore) return;
+    if (tourSample.sampleOpen) openWorkspace();
+  }, [tourSample.sampleOpen, tourSample.tourActive, tourSample.postTourExplore, openWorkspace]);
+
+  const showTourWorkspace =
+    (tourSample.tourActive || tourSample.postTourExplore) && tourSnapshot.workspaceOpen;
+  const showTourHubRow = tourSnapshot.hubAccountVisible && tourSnapshot.account != null;
+
+  const [tourHubAccountSelected, setTourHubAccountSelected] = useState(false);
+
+  useEffect(() => {
+    const onSampleRowSelect = () => setTourHubAccountSelected(true);
+    window.addEventListener(HELP_GUIDE_TOUR_ACCOUNT_SAMPLE_ROW_CLICK_EVENT, onSampleRowSelect);
+    return () =>
+      window.removeEventListener(HELP_GUIDE_TOUR_ACCOUNT_SAMPLE_ROW_CLICK_EVENT, onSampleRowSelect);
+  }, []);
+
+  useEffect(() => {
+    if (!tourSample.tourActive && !tourSample.postTourExplore) {
+      setTourHubAccountSelected(false);
+    }
+  }, [tourSample.tourActive, tourSample.postTourExplore]);
+
+  const hideSectionKpis =
+    showTourWorkspace ||
+    (tourSample.tourActive && tourHubAccountSelected) ||
+    (tourSample.postTourExplore && tourSnapshot.workspaceOpen);
+
+  const closeTourWorkspace = useCallback(() => {
+    if (tourSample.postTourExplore) return;
+    clearTourSnapshot();
+    tourSample.closeSample();
+  }, [clearTourSnapshot, tourSample]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), 300);
@@ -106,6 +213,11 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
 
   const accountsRowsForTable = hubPage?.items ?? [];
   const accountsTotal = hubPage?.total ?? 0;
+
+  useAutoHelpGuide({
+    tourId: HELP_GUIDE_TOUR_ID.accounts,
+    when: !isLoading,
+  });
 
   useEffect(() => {
     const clamped = resolveClampedPage(accountPage, hubPage?.total, hubPageSize);
@@ -160,6 +272,7 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
   const handleView = (account: AccountHubRow) =>
     navigate(`/accounts/${account.id}`, { state: { fromSection: selectedSection } });
   const handleDelete = async (account: AccountHubRow) => {
+    if (isAccountTourSnapshotAccountId(account.id)) return;
     if (!window.confirm(`Deactivate "${account.name}"? This is a soft delete.`)) return;
     try {
       await deleteAccount(account.id).unwrap();
@@ -218,53 +331,152 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
 
   const tableVariant = isAllAccounts ? 'overview' : isOpenPayable ? 'payable' : 'receivable';
 
+  const tourWorkspaceAccount = tourSnapshot.account;
+  const tourWorkspaceInvoice =
+    tourSnapshot.selectedInvoiceId != null
+      ? tourSnapshot.invoices.find((inv) => inv.id === tourSnapshot.selectedInvoiceId)
+      : null;
+
   return (
     <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <AppShellHeader>
-          <div className="flex items-center justify-between gap-2">
-            <div className={`${appShellHeaderLeftGroupClass} min-w-0 flex-1`}>
-              <div className={appShellHeaderIconTileClass}>
-                <Building2 className="h-5 w-5 text-brand-primary" />
+        {showTourWorkspace && tourWorkspaceAccount ? (
+          <AppShellHeader sticky>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className={cn(appShellHeaderLeftGroupClass, 'min-w-0 flex-1')}>
+                <div className={appShellHeaderIconTileClass}>
+                  <Building2 className="h-5 w-5 text-brand-primary" />
+                </div>
+                <h1 className={appShellHeaderTitleClass}>
+                  <button
+                    type="button"
+                    onClick={closeTourWorkspace}
+                    className="hover:text-brand-primary transition-colors"
+                  >
+                    {t('title')}
+                  </button>
+                </h1>
+                <div className={appShellHeaderScopeSeparatorClass} aria-hidden />
+                <Breadcrumb className="min-w-0">
+                  <BreadcrumbList className="items-center text-card-foreground dark:text-foreground">
+                    <BreadcrumbItem className="max-w-[min(280px,50vw)] min-w-0">
+                      <button
+                        type="button"
+                        onClick={closeTourWorkspace}
+                        className="inline-flex h-7 max-w-[min(280px,50vw)] min-w-0 items-center gap-0.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Back to accounts from ${tourWorkspaceAccount.name}`}
+                      >
+                        <ChevronLeft className="h-4 w-4 shrink-0" />
+                        <span className="truncate px-0.5 text-[15px] font-medium text-card-foreground dark:text-foreground">
+                          {tourWorkspaceAccount.name}
+                        </span>
+                      </button>
+                    </BreadcrumbItem>
+                  </BreadcrumbList>
+                </Breadcrumb>
+                {tourWorkspaceInvoice ? (
+                  <>
+                    <div className={appShellHeaderScopeSeparatorClass} aria-hidden />
+                    <Breadcrumb className="min-w-0">
+                      <BreadcrumbList className="items-center text-card-foreground dark:text-foreground">
+                        <BreadcrumbItem className="max-w-[min(280px,50vw)] min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => selectTourInvoice(null)}
+                            className="inline-flex h-7 max-w-[min(280px,50vw)] min-w-0 items-center gap-0.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label="Back to invoices"
+                          >
+                            <ChevronLeft className="h-4 w-4 shrink-0" />
+                            <span
+                              className="truncate px-0.5 text-[15px] font-medium text-card-foreground dark:text-foreground"
+                              data-testid="account-invoice-header-label"
+                            >
+                              {formatInvLabel(tourWorkspaceInvoice)}
+                            </span>
+                          </button>
+                        </BreadcrumbItem>
+                      </BreadcrumbList>
+                    </Breadcrumb>
+                  </>
+                ) : null}
               </div>
-              <h1 className={appShellHeaderTitleClass}>{t('title')}</h1>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <Button
+                  variant="outline"
+                  disabled
+                  className={appShellHeaderControlClass}
+                  data-testid="account-open-details-dialog"
+                >
+                  Account details
+                </Button>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <AppShellHeaderIconAction
-                icon={Settings2}
-                variant="outline"
-                onClick={() => setIsManageAccountsOpen(true)}
-                ariaLabel="Manage accounts"
-              />
-              <AppShellHeaderIconAction
-                icon={Plus}
-                onClick={() => setIsAddDialogOpen(true)}
-                ariaLabel="Add account"
-              />
-              <Button
-                variant="outline"
-                onClick={() => setIsManageAccountsOpen(true)}
-                className={`hidden lg:inline-flex ${appShellHeaderControlClass}`}
-              >
-                {t('manageAccounts')}
-              </Button>
-              <Button
-                onClick={() => setIsAddDialogOpen(true)}
-                className={`hidden lg:inline-flex ${appShellHeaderControlClass} bg-brand-primary hover:bg-brand-primary-hover shadow-sm`}
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                {t('addAccount')}
-              </Button>
+          </AppShellHeader>
+        ) : (
+          <AppShellHeader>
+            <div className="flex items-center justify-between gap-2">
+              <div className={`${appShellHeaderLeftGroupClass} min-w-0 flex-1`}>
+                <div className={appShellHeaderIconTileClass}>
+                  <Building2 className="h-5 w-5 text-brand-primary" />
+                </div>
+                <h1 className={appShellHeaderTitleClass}>{t('title')}</h1>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <HelpGuidePageReplayButton tourId={HELP_GUIDE_TOUR_ID.accounts} compact />
+                <AppShellHeaderIconAction
+                  icon={Settings2}
+                  variant="outline"
+                  onClick={() => setIsManageAccountsOpen(true)}
+                  ariaLabel="Manage accounts"
+                />
+                <AppShellHeaderIconAction
+                  icon={Plus}
+                  onClick={() => setIsAddDialogOpen(true)}
+                  ariaLabel="Add account"
+                  data-help-tour="accounts.header-add"
+                />
+                <Button
+                  variant="outline"
+                  onClick={() => setIsManageAccountsOpen(true)}
+                  className={`hidden lg:inline-flex ${appShellHeaderControlClass}`}
+                >
+                  {t('manageAccounts')}
+                </Button>
+                <Button
+                  onClick={() => setIsAddDialogOpen(true)}
+                  className={`hidden lg:inline-flex ${appShellHeaderControlClass} bg-brand-primary hover:bg-brand-primary-hover shadow-sm`}
+                  data-help-tour="accounts.header-add"
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  {t('addAccount')}
+                </Button>
+              </div>
             </div>
-          </div>
-        </AppShellHeader>
+          </AppShellHeader>
+        )}
 
-        <div className="flex flex-1 flex-col min-h-0 overflow-hidden gap-4 bg-background p-4 lg:gap-6 lg:p-8">
-          <div
-            className="grid shrink-0 grid-cols-3 items-stretch gap-2 lg:gap-4"
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col overflow-hidden bg-background',
+            showTourWorkspace ? 'gap-0 p-0' : cn('p-4 lg:p-8', hideSectionKpis ? 'gap-0' : 'gap-4 lg:gap-6'),
+          )}
+        >
+          <motion.div
+            data-help-tour="accounts.hub-sections"
             role="tablist"
             aria-label="Accounts sections"
+            aria-hidden={hideSectionKpis}
+            initial={false}
+            animate={
+              hideSectionKpis
+                ? { opacity: 0, maxHeight: 0, marginBottom: 0 }
+                : { opacity: 1, maxHeight: 320, marginBottom: 0 }
+            }
+            transition={hubSwapTransition}
+            className="shrink-0 overflow-hidden"
+            style={{ pointerEvents: hideSectionKpis ? 'none' : undefined }}
           >
+            <div className="grid grid-cols-3 items-stretch gap-2 lg:gap-4">
             <AccountsHubSectionCard
               title="All accounts"
               compactTitle="All"
@@ -319,9 +531,25 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
               selected={selectedSection === 'receivable'}
               onClick={() => handleSectionSelect('receivable')}
             />
-          </div>
+            </div>
+          </motion.div>
 
-          <div className="flex min-h-0 flex-1 flex-col min-w-0">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <AnimatePresence mode="wait" initial={false}>
+              {showTourWorkspace ? (
+                <motion.div
+                  key="tour-workspace"
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                  {...hubContentMotion}
+                >
+                  <AccountTourWorkspace />
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="hub-list"
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                  {...hubContentMotion}
+                >
                 <Card className="flex min-h-0 flex-1 flex-col overflow-hidden border-border bg-card shadow-sm">
                   <CardContent className="flex min-h-0 flex-1 flex-col overflow-hidden p-0">
                     <div className="flex shrink-0 border-b border-border px-4 py-3">
@@ -346,7 +574,7 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
                         <div className="flex min-h-full items-center justify-center py-16 text-center text-destructive">
                           {t('loadAccountsFailed')}
                         </div>
-                      ) : overviewPopulationMetrics.totalAccounts === 0 ? (
+                      ) : overviewPopulationMetrics.totalAccounts === 0 && !showTourHubRow ? (
                         <div className="flex min-h-full flex-col items-center justify-center px-4 py-16 text-center">
                           <div className="mb-4 inline-flex h-20 w-20 items-center justify-center rounded-full bg-brand-primary/10">
                             <Building2 className="h-10 w-10 text-brand-primary" />
@@ -379,6 +607,26 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
                       ) : (
                         <>
                           <div className="space-y-2 p-3 lg:hidden">
+                            {showTourHubRow && tourSnapshot.account ? (
+                              <div
+                                data-help-tour={HELP_GUIDE_SAMPLE_ROW_ATTR}
+                                onClick={() => {
+                                  openWorkspace();
+                                  window.dispatchEvent(
+                                    new CustomEvent(HELP_GUIDE_TOUR_ACCOUNT_SAMPLE_ROW_CLICK_EVENT),
+                                  );
+                                }}
+                                onKeyDown={undefined}
+                                role="presentation"
+                              >
+                                <AccountHubRowCard
+                                  account={tourSnapshot.account}
+                                  variant={tableVariant}
+                                  onView={() => openWorkspace()}
+                                  formatCurrency={formatCurrency}
+                                />
+                              </div>
+                            ) : null}
                             {accountsRowsForTable.map((acc) => (
                               <AccountHubRowCard
                                 key={acc.id}
@@ -420,6 +668,14 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
                                 </TableRow>
                               </TableHeader>
                               <TableBody>
+                                {showTourHubRow && tourSnapshot.account ? (
+                                  <AccountTourSampleHubRow
+                                    account={tourSnapshot.account}
+                                    variant={tableVariant}
+                                    formatCurrency={formatCurrency}
+                                    onOpenWorkspace={openWorkspace}
+                                  />
+                                ) : null}
                                 {accountsRowsForTable.map((acc) => {
                                   const rollup = getRollup(acc);
                                   return (
@@ -518,11 +774,19 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
                     ) : null}
                   </CardContent>
                 </Card>
-            </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       </div>
 
-      <AddAccountDialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen} />
+      <AddAccountDialog
+        open={isAddDialogOpen}
+        onOpenChange={setIsAddDialogOpen}
+        tourCreateMode={tourSample.tourActive}
+        onTourFakeSaved={registerFakeAccount}
+      />
       <EditAccountDialog
         open={!!editingAccount}
         onOpenChange={(open) => !open && setEditingAccount(null)}
@@ -532,5 +796,11 @@ const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }>
     </>
   );
 };
+
+const AccountsLandingPage: React.FC<{ initialSection?: AccountsHubSectionPath }> = (props) => (
+  <AccountTourSnapshotProvider>
+    <AccountsLandingPageInner {...props} />
+  </AccountTourSnapshotProvider>
+);
 
 export default AccountsLandingPage;

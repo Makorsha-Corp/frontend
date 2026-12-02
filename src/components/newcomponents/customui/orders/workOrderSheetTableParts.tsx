@@ -24,6 +24,7 @@ import {
   type RecurrenceProgramSummary,
 } from '@/pages/newpages/orders/workOrderRecurrenceProgram';
 import type { WorkspaceMember } from '@/types/workspace';
+import { HELP_GUIDE_SAMPLE_ROW_ATTR } from '@/features/helpGuides/helpGuideSession';
 import { RecurrenceProgramPopoverSections } from './RecurrenceProgramPopoverSections';
 import SheetApproverChips from './SheetApproverChips';
 import SheetWorkOrderRowActions from './SheetWorkOrderRowActions';
@@ -665,6 +666,7 @@ export interface WorkOrderSheetDayRowsProps {
   showStartDateColumn?: boolean;
   hideStartDateLabel?: boolean;
   programSummariesByWorkOrderId?: Map<number, RecurrenceProgramSummary>;
+  helpTourSampleRowWorkOrderId?: number | null;
 }
 
 export function WorkOrderSheetDayRows({
@@ -676,6 +678,7 @@ export function WorkOrderSheetDayRows({
   showStartDateColumn = false,
   hideStartDateLabel = false,
   programSummariesByWorkOrderId,
+  helpTourSampleRowWorkOrderId = null,
 }: WorkOrderSheetDayRowsProps) {
   const cols = sheetColumnWidths(showStartDateColumn);
 
@@ -699,6 +702,11 @@ export function WorkOrderSheetDayRows({
         <tr
           key={workRow.key}
           title={workRow.rowTitle ?? undefined}
+          data-help-tour={
+            helpTourSampleRowWorkOrderId != null && workRow.workOrderId === helpTourSampleRowWorkOrderId
+              ? HELP_GUIDE_SAMPLE_ROW_ATTR
+              : undefined
+          }
           className={cn(
             'border-b border-border/40 hover:bg-muted/30',
             onRowClick && 'cursor-pointer',

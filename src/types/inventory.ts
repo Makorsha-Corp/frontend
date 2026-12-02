@@ -2,6 +2,8 @@
  * Unified inventory types (STORAGE, DAMAGED, WASTE, SCRAP)
  */
 
+import type { ItemTagInfo } from '@/types/item';
+
 export type InventoryType = 'STORAGE' | 'DAMAGED' | 'WASTE' | 'SCRAP';
 
 export interface Inventory {
@@ -10,6 +12,8 @@ export interface Inventory {
   item_id: number;
   item_name?: string | null;
   item_unit?: string | null;
+  item_sku?: string | null;
+  item_tags?: ItemTagInfo[];
   inventory_type: InventoryType;
   factory_id: number;
   qty: number;

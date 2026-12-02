@@ -18,6 +18,7 @@ export interface StartWorkOrderDialogProps {
   workOrderNumber: string;
   title?: string | null;
   hasMachineTarget: boolean;
+  confirmButtonId?: string;
 }
 
 function workOrderLabel(workOrderNumber: string, title?: string | null): string {
@@ -34,6 +35,7 @@ const StartWorkOrderDialog: React.FC<StartWorkOrderDialogProps> = ({
   workOrderNumber,
   title,
   hasMachineTarget,
+  confirmButtonId,
 }) => {
   const handleConfirm = async () => {
     await onConfirm();
@@ -61,6 +63,7 @@ const StartWorkOrderDialog: React.FC<StartWorkOrderDialogProps> = ({
             Cancel
           </Button>
           <Button
+            id={confirmButtonId}
             onClick={() => void handleConfirm()}
             disabled={isStarting}
             className="bg-brand-primary hover:bg-brand-primary-hover"

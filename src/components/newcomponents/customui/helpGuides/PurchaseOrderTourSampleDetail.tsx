@@ -26,10 +26,7 @@ import {
   TourSampleWorkflowCard,
 } from '@/components/newcomponents/customui/helpGuides/tourSampleShared';
 
-const SAMPLE_ITEMS = [
-  { name: 'Ring frame spare belt', qty: '4', unit: 'pcs', price: '$48.00', total: '$192.00' },
-  { name: 'Lubricating oil (20L)', qty: '2', unit: 'drum', price: '$125.00', total: '$250.00' },
-];
+import { PURCHASE_TOUR_STORY } from '@/features/helpGuides/tourStoryCatalog';
 
 const PurchaseOrderTourSampleDetail: React.FC = () => (
   <div
@@ -57,10 +54,10 @@ const PurchaseOrderTourSampleDetail: React.FC = () => (
             <CardContent className="p-4 pt-0 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <TourSampleField label="Destination Type">
-                  <TourSampleDashedValue>Storage</TourSampleDashedValue>
+                  <TourSampleDashedValue>{PURCHASE_TOUR_STORY.destinationTypeLabel}</TourSampleDashedValue>
                 </TourSampleField>
                 <TourSampleField label="Location">
-                  <TourSampleDashedValue>Factory 1 · Main storage</TourSampleDashedValue>
+                  <TourSampleDashedValue>{PURCHASE_TOUR_STORY.destinationLocationLabel}</TourSampleDashedValue>
                 </TourSampleField>
               </div>
               <TourSampleField label="Order Date" className="sm:max-w-xs">
@@ -69,7 +66,7 @@ const PurchaseOrderTourSampleDetail: React.FC = () => (
               <TourSampleField label="Description">
                 <Textarea
                   readOnly
-                  value="Routine spares restock for ring frame section."
+                  value={PURCHASE_TOUR_STORY.description}
                   className="min-h-[56px] resize-none bg-background"
                 />
               </TourSampleField>
@@ -120,7 +117,7 @@ const PurchaseOrderTourSampleDetail: React.FC = () => (
                 <Package className="h-4 w-4 text-muted-foreground" />
                 Order Items and Prices
                 <Badge variant="outline" className="ml-1 font-normal">
-                  {SAMPLE_ITEMS.length}
+                  {PURCHASE_TOUR_STORY.items.length}
                 </Badge>
               </CardTitle>
               <TourSampleSectionConfirm id="po-confirm-items" label="order items and prices" confirmed={false} />
@@ -139,7 +136,7 @@ const PurchaseOrderTourSampleDetail: React.FC = () => (
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {SAMPLE_ITEMS.map((row, i) => (
+                  {PURCHASE_TOUR_STORY.items.map((row, i) => (
                     <TableRow key={row.name}>
                       <TableCell className="text-center text-muted-foreground">{i + 1}</TableCell>
                       <TableCell>
@@ -147,7 +144,7 @@ const PurchaseOrderTourSampleDetail: React.FC = () => (
                         <p className="text-xs text-muted-foreground">{row.unit}</p>
                       </TableCell>
                       <TableCell className="text-right">{row.qty}</TableCell>
-                      <TableCell className="text-right">{row.price}</TableCell>
+                      <TableCell className="text-right">{row.unitPrice}</TableCell>
                       <TableCell className="text-right font-medium">{row.total}</TableCell>
                     </TableRow>
                   ))}

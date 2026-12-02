@@ -53,7 +53,7 @@ const AccountsHubSectionCard: React.FC<AccountsHubSectionCardProps> = ({
   >
     <Card
       className={cn(
-        'h-full border-border bg-card transition-all hover:border-brand-primary/40',
+        'h-full border-border bg-card transition-all duration-200 hover:border-brand-primary/40',
         tintClassName,
         selected
           ? 'border-brand-primary ring-1 ring-brand-primary/30 bg-brand-primary/5 dark:bg-brand-primary/10'

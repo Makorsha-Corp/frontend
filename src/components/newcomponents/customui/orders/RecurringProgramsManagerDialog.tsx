@@ -18,6 +18,7 @@ import {
 import type { Machine } from '@/types/machine';
 import type { FactorySection } from '@/types/factorySection';
 import type { WorkOrderTemplate } from '@/types/workOrderTemplate';
+import type { WorkOrderProgram } from '@/types/workOrderProgram';
 import RecurringProgramsManagerTab from './RecurringProgramsManagerTab';
 import CreateEditWorkOrderTemplateDialog from './CreateEditWorkOrderTemplateDialog';
 
@@ -30,6 +31,8 @@ export interface RecurringProgramsManagerDialogProps {
   sections?: FactorySection[];
   onProgramsChanged?: () => void;
   onOpenWorkOrder?: (workOrderId: number) => void;
+  tourSampleProgram?: WorkOrderProgram | null;
+  tourSampleProgramMarkerId?: number | null;
 }
 
 const RecurringProgramsManagerDialog: React.FC<RecurringProgramsManagerDialogProps> = ({
@@ -41,6 +44,8 @@ const RecurringProgramsManagerDialog: React.FC<RecurringProgramsManagerDialogPro
   sections = [],
   onProgramsChanged,
   onOpenWorkOrder,
+  tourSampleProgram = null,
+  tourSampleProgramMarkerId = null,
 }) => {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<WorkOrderTemplate | null>(null);
@@ -65,7 +70,10 @@ const RecurringProgramsManagerDialog: React.FC<RecurringProgramsManagerDialogPro
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex h-[min(70vh,640px)] w-[min(48rem,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
+        <DialogContent
+          className="flex h-[min(70vh,640px)] w-[min(48rem,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+          data-help-tour="work-orders.tour-recurrings.shell"
+        >
           <DialogHeader className="shrink-0 space-y-1 border-b border-border py-4 pl-6 pr-14">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 flex-1 space-y-1">
@@ -106,6 +114,8 @@ const RecurringProgramsManagerDialog: React.FC<RecurringProgramsManagerDialogPro
               machinesInScope={machines}
               onProgramsChanged={onProgramsChanged}
               onOpenWorkOrder={handleOpenWorkOrder}
+              tourSampleProgram={tourSampleProgram}
+              tourSampleProgramMarkerId={tourSampleProgramMarkerId}
             />
           </div>
 

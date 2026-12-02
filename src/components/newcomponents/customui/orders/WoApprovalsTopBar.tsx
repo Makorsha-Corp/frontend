@@ -39,6 +39,8 @@ export interface WoApprovalsTopBarProps {
   className?: string;
   highlighted?: boolean;
   onHighlightDismiss?: () => void;
+  /** Stable id for help-guide approve chip (tour). */
+  actionButtonId?: string;
 }
 
 const WoApprovalsTopBar: React.FC<WoApprovalsTopBarProps> = ({
@@ -56,6 +58,7 @@ const WoApprovalsTopBar: React.FC<WoApprovalsTopBarProps> = ({
   highlighted = false,
   onHighlightDismiss,
   className,
+  actionButtonId,
 }) => {
   const canManage = !isVoided && !isLocked;
 
@@ -65,6 +68,7 @@ const WoApprovalsTopBar: React.FC<WoApprovalsTopBarProps> = ({
     isBusy: false,
     popoverSide: 'bottom' as const,
     interactionMode: 'desktop' as const,
+    actionButtonId,
   };
 
   const collapsedSelfChip =

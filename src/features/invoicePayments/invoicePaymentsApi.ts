@@ -9,6 +9,7 @@ import type {
   UpdateInvoicePaymentRequest,
   ListInvoicePaymentsParams
 } from '@/types/invoicePayment';
+import { canUseProductionRecordPayment } from '@/features/helpGuides/tourRecordPayment';
 
 function invalidateInvoicePaymentCaches(dispatch: AppDispatch, invoiceId: number) {
   invalidateInvoiceById(dispatch, invoiceId);
@@ -37,11 +38,16 @@ export const invoicePaymentsApi = createApi({
       providesTags: (_result, _error, id) => [{ type: 'InvoicePayment', id }],
     }),
     createInvoicePayment: builder.mutation<InvoicePayment, CreateInvoicePaymentRequest>({
-      query: (body) => ({
-        url: 'invoice-payments/',
-        method: 'POST',
-        body,
-      }),
+      query: (body) => {
+        if (!canUseProductionRecordPayment(body.invoice_id)) {
+          throw new Error('Tour practice invoices cannot receive production payments');
+        }
+        return {
+          url: 'invoice-payments/',
+          method: 'POST',
+          body,
+        };
+      },
       invalidatesTags: (_result, _error, { invoice_id }) => [
         { type: 'InvoicePayment', id: invoice_id },
         'InvoicePayment',

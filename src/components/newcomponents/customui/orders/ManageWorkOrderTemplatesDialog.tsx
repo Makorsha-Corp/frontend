@@ -84,7 +84,7 @@ const ManageWorkOrderTemplatesDialog: React.FC<ManageWorkOrderTemplatesDialogPro
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="flex h-[70vh] max-h-[70vh] w-[min(48rem,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
-          <DialogHeader className="shrink-0 space-y-1 border-b border-border px-6 py-4">
+          <DialogHeader className="shrink-0 space-y-1 border-b border-border py-4 pl-6 pr-14">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <DialogTitle className="flex items-center gap-2 text-base">

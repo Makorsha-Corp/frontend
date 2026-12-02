@@ -1,7 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   HELP_GUIDE_CLOSE_FILTERS_EVENT,
+  HELP_GUIDE_OPEN_CREATE_PO_EVENT,
+  HELP_GUIDE_OPEN_CREATE_TRANSFER_EVENT,
+  HELP_GUIDE_OPEN_CREATE_EXPENSE_EVENT,
+  HELP_GUIDE_OPEN_MANAGE_EXPENSE_TEMPLATES_EVENT,
+  HELP_GUIDE_CLOSE_MANAGE_EXPENSE_TEMPLATES_EVENT,
+  HELP_GUIDE_CLOSE_CREATE_EXPENSE_EVENT,
+  HELP_GUIDE_OPEN_WORK_FOOTER_EVENT,
+  HELP_GUIDE_OPEN_MANAGE_WORK_TEMPLATES_EVENT,
+  HELP_GUIDE_CLOSE_MANAGE_WORK_TEMPLATES_EVENT,
+  HELP_GUIDE_OPEN_MANAGE_WORK_RECURRINGS_EVENT,
+  HELP_GUIDE_CLOSE_MANAGE_WORK_RECURRINGS_EVENT,
   HELP_GUIDE_OPEN_FILTERS_EVENT,
+  HELP_GUIDE_OPEN_CREATE_ACCOUNT_EVENT,
+  HELP_GUIDE_CLOSE_CREATE_ACCOUNT_EVENT,
+  HELP_GUIDE_OPEN_CREATE_MACHINE_EVENT,
+  HELP_GUIDE_CLOSE_CREATE_MACHINE_EVENT,
   HELP_GUIDE_OPEN_SAMPLE_EVENT,
   useHelpGuideTourActive,
   usePostTourSampleExplore,
@@ -20,6 +35,126 @@ export function useOpenFiltersOnTourEvent(
     window.addEventListener(HELP_GUIDE_OPEN_FILTERS_EVENT, onOpen);
     return () => window.removeEventListener(HELP_GUIDE_OPEN_FILTERS_EVENT, onOpen);
   }, [barId, setFiltersOpen]);
+}
+
+export function useOpenCreatePoOnTourEvent(setAddOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setAddOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_CREATE_PO_EVENT, onOpen);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_CREATE_PO_EVENT, onOpen);
+  }, [setAddOpen]);
+}
+
+export function useOpenCreateTransferOnTourEvent(setAddOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setAddOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_CREATE_TRANSFER_EVENT, onOpen);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_CREATE_TRANSFER_EVENT, onOpen);
+  }, [setAddOpen]);
+}
+
+export function useOpenCreateMachineOnTourEvent(setAddOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setAddOpen(true);
+    const onClose = () => setAddOpen(false);
+    window.addEventListener(HELP_GUIDE_OPEN_CREATE_MACHINE_EVENT, onOpen);
+    window.addEventListener(HELP_GUIDE_CLOSE_CREATE_MACHINE_EVENT, onClose);
+    return () => {
+      window.removeEventListener(HELP_GUIDE_OPEN_CREATE_MACHINE_EVENT, onOpen);
+      window.removeEventListener(HELP_GUIDE_CLOSE_CREATE_MACHINE_EVENT, onClose);
+    };
+  }, [setAddOpen]);
+}
+
+export function useOpenCreateAccountOnTourEvent(setAddOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setAddOpen(true);
+    const onClose = () => setAddOpen(false);
+    window.addEventListener(HELP_GUIDE_OPEN_CREATE_ACCOUNT_EVENT, onOpen);
+    window.addEventListener(HELP_GUIDE_CLOSE_CREATE_ACCOUNT_EVENT, onClose);
+    return () => {
+      window.removeEventListener(HELP_GUIDE_OPEN_CREATE_ACCOUNT_EVENT, onOpen);
+      window.removeEventListener(HELP_GUIDE_CLOSE_CREATE_ACCOUNT_EVENT, onClose);
+    };
+  }, [setAddOpen]);
+}
+
+export function useOpenCreateExpenseOnTourEvent(setAddOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setAddOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_CREATE_EXPENSE_EVENT, onOpen);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_CREATE_EXPENSE_EVENT, onOpen);
+  }, [setAddOpen]);
+}
+
+export function useOpenManageExpenseTemplatesOnTourEvent(setOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_MANAGE_EXPENSE_TEMPLATES_EVENT, onOpen);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_MANAGE_EXPENSE_TEMPLATES_EVENT, onOpen);
+  }, [setOpen]);
+}
+
+export function useCloseManageExpenseTemplatesOnTourEvent(setOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onClose = () => setOpen(false);
+    window.addEventListener(HELP_GUIDE_CLOSE_MANAGE_EXPENSE_TEMPLATES_EVENT, onClose);
+    return () => window.removeEventListener(HELP_GUIDE_CLOSE_MANAGE_EXPENSE_TEMPLATES_EVENT, onClose);
+  }, [setOpen]);
+}
+
+export function useCloseCreateExpenseOnTourEvent(
+  setTourCreateOpen: (open: boolean) => void,
+  setIsAddOpen: (open: boolean) => void,
+): void {
+  useEffect(() => {
+    const onClose = () => {
+      setTourCreateOpen(false);
+      setIsAddOpen(false);
+    };
+    window.addEventListener(HELP_GUIDE_CLOSE_CREATE_EXPENSE_EVENT, onClose);
+    return () => window.removeEventListener(HELP_GUIDE_CLOSE_CREATE_EXPENSE_EVENT, onClose);
+  }, [setTourCreateOpen, setIsAddOpen]);
+}
+
+export function useOpenWorkFooterOnTourEvent(onOpen: () => void): void {
+  useEffect(() => {
+    const handler = () => onOpen();
+    window.addEventListener(HELP_GUIDE_OPEN_WORK_FOOTER_EVENT, handler);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_WORK_FOOTER_EVENT, handler);
+  }, [onOpen]);
+}
+
+export function useOpenManageWorkTemplatesOnTourEvent(setOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_MANAGE_WORK_TEMPLATES_EVENT, onOpen);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_MANAGE_WORK_TEMPLATES_EVENT, onOpen);
+  }, [setOpen]);
+}
+
+export function useCloseManageWorkTemplatesOnTourEvent(setOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onClose = () => setOpen(false);
+    window.addEventListener(HELP_GUIDE_CLOSE_MANAGE_WORK_TEMPLATES_EVENT, onClose);
+    return () => window.removeEventListener(HELP_GUIDE_CLOSE_MANAGE_WORK_TEMPLATES_EVENT, onClose);
+  }, [setOpen]);
+}
+
+export function useOpenManageWorkRecurringsOnTourEvent(setOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_MANAGE_WORK_RECURRINGS_EVENT, onOpen);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_MANAGE_WORK_RECURRINGS_EVENT, onOpen);
+  }, [setOpen]);
+}
+
+export function useCloseManageWorkRecurringsOnTourEvent(setOpen: (open: boolean) => void): void {
+  useEffect(() => {
+    const onClose = () => setOpen(false);
+    window.addEventListener(HELP_GUIDE_CLOSE_MANAGE_WORK_RECURRINGS_EVENT, onClose);
+    return () => window.removeEventListener(HELP_GUIDE_CLOSE_MANAGE_WORK_RECURRINGS_EVENT, onClose);
+  }, [setOpen]);
 }
 
 export function useCloseFiltersOnTourEvent(

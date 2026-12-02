@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { todayLocalDateKey } from '@/lib/heatmapDateKey';
 import {
@@ -38,22 +38,47 @@ import AccountSelectorDialog from '@/components/newcomponents/customui/AccountSe
 import { AccountSelectSummaryButton } from '@/components/newcomponents/customui/AccountSelectSummaryButton';
 import { ALLOCATION_TYPES, expenseCategoryLabel, type AllocationTypeValue } from '@/components/newcomponents/customui/orders/expenseOrderConstants';
 import type { ExpenseOrder } from '@/types/expenseOrder';
+import type { OrderTemplate, OrderTemplateItem } from '@/types/orderTemplate';
 import { cn } from '@/lib/utils';
 import { ProductionBatchPicker } from '@/components/newcomponents/customui/production/ProductionBatchPicker';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import {
+  HELP_GUIDE_EXPENSE_CREATE_DONE_EVENT,
+  HELP_GUIDE_EXPENSE_ORDER_SUBMIT_EVENT,
+  HELP_GUIDE_OPEN_SAMPLE_EVENT,
+  HELP_GUIDE_TOUR_EXPENSE_CREATE_MODE_TEMPLATE_EVENT,
+  HELP_GUIDE_TOUR_EXPENSE_CREATE_SELECT_TEMPLATE_EVENT,
+  HELP_GUIDE_TOUR_EXPENSE_CREATE_TEMPLATE_READY_EVENT,
+  useHelpGuideTourActive,
+} from '@/features/helpGuides/helpGuideSession';
+import { EXPENSE_TOUR_ORDER_DESCRIPTION } from '@/features/helpGuides/expenseTourCreateSeed';
 
 const formatMoney = (n: number) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export interface ExpenseTourCreateConfig {
+  tourEoId: number;
+  tourTemplateId: number;
+  tourTemplateName: string;
+  tourTemplateItems: OrderTemplateItem[];
+  accountId: number | null;
+  factoryId: number;
+  orderDescription: string;
+  factoryDisplayName: string;
+}
 
 interface AddExpenseOrderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: (order: ExpenseOrder) => void;
+  tourCreateConfig?: ExpenseTourCreateConfig | null;
 }
 
 const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
   open,
   onOpenChange,
   onSuccess,
+  tourCreateConfig = null,
 }) => {
   const { t } = useTranslation('orders');
   const { t: tc } = useTranslation('common');
@@ -85,16 +110,58 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
 
   const [createOrder, { isLoading }] = useCreateExpenseOrderMutation();
   const [createFromTemplate, { isLoading: isCreatingFromTemplate }] = useCreateExpenseOrderFromTemplateMutation();
+  const tourCreateMode = Boolean(tourCreateConfig && open);
+  const expenseTourActive = useHelpGuideTourActive([HELP_GUIDE_TOUR_ID.expenseOrders]);
+  const tourCreateSeedAppliedRef = useRef(false);
   const { data: accounts = [] } = useGetAccountsQuery({ skip: 0, limit: API_LIMITS.STRICT_100 }, { skip: !open });
   const { data: templates = [] } = useGetOrderTemplatesQuery(
     { is_active: true, limit: API_LIMITS.FLEXIBLE_1000 },
-    { skip: !open || mode !== 'template' }
+    { skip: !open || mode !== 'template' || tourCreateMode }
   );
   const templateId = selectedTemplateId !== 'none' ? Number(selectedTemplateId) : null;
   const { data: templateItems = [] } = useGetOrderTemplateItemsQuery(templateId ?? 0, {
-    skip: templateId == null,
+    skip: templateId == null || tourCreateMode,
   });
-  const selectedTemplate = templates.find((t) => t.id === templateId) ?? null;
+  const tourTemplateStub = useMemo((): OrderTemplate | null => {
+    if (!tourCreateConfig) return null;
+    return {
+      id: tourCreateConfig.tourTemplateId,
+      workspace_id: 0,
+      template_name: tourCreateConfig.tourTemplateName,
+      description: tourCreateConfig.orderDescription,
+      account_id: tourCreateConfig.accountId,
+      expense_category: 'factory',
+      cost_center_id: tourCreateConfig.factoryId,
+      is_recurring: false,
+      recurrence_type: null,
+      recurrence_interval: null,
+      recurrence_day: null,
+      start_date: null,
+      end_date: null,
+      next_generation_date: null,
+      last_generated_date: null,
+      is_active: true,
+      generate_days_before: 0,
+      auto_approve: false,
+      requires_approval: true,
+      default_approver_id: null,
+      notes: null,
+      created_by: null,
+      created_at: '',
+      updated_by: null,
+      updated_at: null,
+    };
+  }, [tourCreateConfig]);
+  const tourTemplateSelected =
+    tourCreateMode &&
+    tourCreateConfig != null &&
+    selectedTemplateId === String(tourCreateConfig.tourTemplateId);
+  const selectedTemplate =
+    tourTemplateSelected && tourTemplateStub
+      ? tourTemplateStub
+      : templates.find((t) => t.id === templateId) ?? null;
+  const resolvedTemplateItems: OrderTemplateItem[] =
+    tourTemplateSelected && tourCreateConfig ? tourCreateConfig.tourTemplateItems : templateItems;
   const { data: factories = [] } = useGetFactoriesQuery(
     { skip: 0, limit: API_LIMITS.FLEXIBLE_1000 },
     { skip: !open }
@@ -120,6 +187,59 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
     }
     return null;
   }, [selectedTemplate, factories, departments]);
+
+  useEffect(() => {
+    if (!open || !tourCreateConfig) return;
+    if (tourCreateSeedAppliedRef.current) return;
+    tourCreateSeedAppliedRef.current = true;
+    setMode('blank');
+    setSelectedTemplateId('none');
+    setAccountId('none');
+    setAllocationType('factory');
+    setCostCenterId('none');
+    setDescription('');
+    setExpenseDate(todayLocalDateKey());
+    setDueDate('');
+    setItems([]);
+    setLineDescription('');
+    setLineQty('1');
+    setLineUnit('');
+    setLinePrice('');
+    setLineNotes('');
+  }, [open, tourCreateConfig]);
+
+  useEffect(() => {
+    if (!open) tourCreateSeedAppliedRef.current = false;
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !tourCreateConfig || !expenseTourActive) return;
+
+    const applyModeTemplate = () => setMode('template');
+
+    const applyTemplateSelection = () => {
+      setMode('template');
+      setSelectedTemplateId(String(tourCreateConfig.tourTemplateId));
+      setAccountId(tourCreateConfig.accountId != null ? String(tourCreateConfig.accountId) : 'none');
+      setAllocationType('factory');
+      setCostCenterId(String(tourCreateConfig.factoryId));
+      setDescription(tourCreateConfig.orderDescription || EXPENSE_TOUR_ORDER_DESCRIPTION);
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_EXPENSE_CREATE_TEMPLATE_READY_EVENT));
+    };
+
+    window.addEventListener(HELP_GUIDE_TOUR_EXPENSE_CREATE_MODE_TEMPLATE_EVENT, applyModeTemplate);
+    window.addEventListener(HELP_GUIDE_TOUR_EXPENSE_CREATE_SELECT_TEMPLATE_EVENT, applyTemplateSelection);
+    return () => {
+      window.removeEventListener(HELP_GUIDE_TOUR_EXPENSE_CREATE_MODE_TEMPLATE_EVENT, applyModeTemplate);
+      window.removeEventListener(HELP_GUIDE_TOUR_EXPENSE_CREATE_SELECT_TEMPLATE_EVENT, applyTemplateSelection);
+    };
+  }, [open, tourCreateConfig, expenseTourActive]);
+
+  useEffect(() => {
+    const hide = tourCreateMode && accountPickerOpen;
+    document.body.classList.toggle('help-guide-hide-driver-popover', hide);
+    return () => document.body.classList.remove('help-guide-hide-driver-popover');
+  }, [tourCreateMode, accountPickerOpen]);
 
   const reset = () => {
     setAccountId('none');
@@ -177,6 +297,15 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (tourCreateConfig && expenseTourActive) {
+      reset();
+      onOpenChange(false);
+      onSuccess({ id: tourCreateConfig.tourEoId } as ExpenseOrder);
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_OPEN_SAMPLE_EVENT));
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_EXPENSE_CREATE_DONE_EVENT));
+      return;
+    }
 
     if (mode === 'template') {
       if (templateId == null) {
@@ -252,6 +381,16 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!tourCreateMode || !expenseTourActive || !open) return;
+    const onTourSubmit = () => {
+      const fakeEvent = { preventDefault: () => undefined } as React.FormEvent;
+      void handleSubmit(fakeEvent);
+    };
+    window.addEventListener(HELP_GUIDE_EXPENSE_ORDER_SUBMIT_EVENT, onTourSubmit);
+    return () => window.removeEventListener(HELP_GUIDE_EXPENSE_ORDER_SUBMIT_EVENT, onTourSubmit);
+  });
+
   const totalAmount = items.reduce((sum, i) => sum + i.quantity * i.unit_price, 0);
 
   const expensesBlock = (
@@ -269,6 +408,7 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
             onChange={(e) => setLineDescription(e.target.value)}
             placeholder={t('dlgWhatBilled')}
             className="bg-background"
+            data-help-tour={tourCreateMode ? 'expense.tour-create.line-desc' : undefined}
           />
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -280,6 +420,7 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
               value={lineQty}
               onChange={(e) => setLineQty(e.target.value)}
               className="bg-background"
+              data-help-tour={tourCreateMode ? 'expense.tour-create.line-qty' : undefined}
             />
           </div>
           <div className="grid w-[5.5rem] gap-1">
@@ -300,9 +441,17 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
               onChange={(e) => setLinePrice(e.target.value)}
               placeholder="0.00"
               className="bg-background"
+              data-help-tour={tourCreateMode ? 'expense.tour-create.line-price' : undefined}
             />
           </div>
-          <Button type="button" variant="outline" size="icon" className="shrink-0" onClick={handleAddItem}>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="shrink-0"
+            onClick={handleAddItem}
+            data-help-tour={tourCreateMode ? 'expense.tour-create.line-add' : undefined}
+          >
             <Plus className="h-4 w-4" />
           </Button>
         </div>
@@ -352,7 +501,7 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
   );
 
   const orderFieldsBlock = (
-    <div className="grid min-w-0 gap-4">
+    <div className={cn('grid min-w-0 gap-4', tourCreateMode && 'pointer-events-none opacity-80')}>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <Label>{t('dlgAccount')}</Label>
@@ -422,7 +571,12 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
               ) : (
                 costCenterOptions.map((o) => (
                   <SelectItem key={o.id} value={String(o.id)}>
-                    {o.label}
+                    {tourCreateMode &&
+                    tourCreateConfig &&
+                    allocationType === 'factory' &&
+                    o.id === tourCreateConfig.factoryId
+                      ? tourCreateConfig.factoryDisplayName
+                      : o.label}
                   </SelectItem>
                 ))
               )}
@@ -471,12 +625,36 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
     <div className="grid min-w-0 gap-4">
       <div>
         <Label>{t('dlgTemplateRequired')}</Label>
-        <Select value={selectedTemplateId} onValueChange={setSelectedTemplateId} required>
-          <SelectTrigger className="mt-1">
+        <Select
+          value={selectedTemplateId}
+          onValueChange={(value) => {
+            setSelectedTemplateId(value);
+            if (
+              tourCreateMode &&
+              tourCreateConfig &&
+              value === String(tourCreateConfig.tourTemplateId)
+            ) {
+              setAccountId(tourCreateConfig.accountId != null ? String(tourCreateConfig.accountId) : 'none');
+              setAllocationType('factory');
+              setCostCenterId(String(tourCreateConfig.factoryId));
+              setDescription(tourCreateConfig.orderDescription || EXPENSE_TOUR_ORDER_DESCRIPTION);
+              window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_EXPENSE_CREATE_TEMPLATE_READY_EVENT));
+            }
+          }}
+          required
+        >
+          <SelectTrigger
+            className="mt-1"
+            data-help-tour={tourCreateMode ? 'expense.tour-create.template-select' : undefined}
+          >
             <SelectValue placeholder={t('dlgSelectTemplate')} />
           </SelectTrigger>
           <SelectContent>
-            {templates.length === 0 ? (
+            {tourCreateMode && tourCreateConfig ? (
+              <SelectItem value={String(tourCreateConfig.tourTemplateId)}>
+                {tourCreateConfig.tourTemplateName}
+              </SelectItem>
+            ) : templates.length === 0 ? (
               <div className="px-2 py-1.5 text-sm text-muted-foreground">{t('dlgNoActiveTemplates')}</div>
             ) : (
               templates.map((t) => (
@@ -545,11 +723,17 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
   );
 
   const templateItemsBlock = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+    <div
+      className={cn(
+        'flex min-h-0 min-w-0 flex-1 flex-col gap-3',
+        tourCreateMode && 'pointer-events-none',
+      )}
+      data-help-tour={tourCreateMode ? 'expense.tour-create.template-lines' : undefined}
+    >
       <div className="flex shrink-0 items-center gap-2 min-w-0">
         <Label className="text-base">{t('dlgExpenses')}</Label>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {templateItems.length} from template
+          {resolvedTemplateItems.length} from template
         </span>
       </div>
       <p className="shrink-0 text-xs text-muted-foreground">
@@ -558,10 +742,10 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
       <div className="min-h-0 flex-1 divide-y overflow-y-auto rounded-lg border border-border bg-background">
         {selectedTemplate == null ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">{t('dlgSelectTemplatePreview')}</p>
-        ) : templateItems.length === 0 ? (
+        ) : resolvedTemplateItems.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted-foreground">{t('dlgTemplateNoLines')}</p>
         ) : (
-          templateItems.map((it) => {
+          resolvedTemplateItems.map((it) => {
             const price = it.unit_price ?? 0;
             const lineTotal = it.quantity * price;
             return (
@@ -592,17 +776,28 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
   const submitting = mode === 'template' ? isCreatingFromTemplate : isLoading;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[66vh] max-h-[66vh] w-[min(56rem,94vw)] max-w-none flex-col gap-4 overflow-hidden p-6 sm:max-w-none">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && tourCreateMode && expenseTourActive) return;
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent
+        className="flex h-[66vh] max-h-[66vh] w-[min(56rem,94vw)] max-w-none flex-col gap-4 overflow-hidden p-6 sm:max-w-none"
+        data-help-tour={tourCreateMode ? 'expense.tour-create.shell' : undefined}
+      >
         <DialogHeader className="shrink-0 space-y-3 text-left">
           <DialogTitle>{t('dlgAddExpense')}</DialogTitle>
           <div className="inline-flex w-fit rounded-lg border border-border bg-muted/30 p-0.5">
             <button
               type="button"
+              disabled={tourCreateMode}
               onClick={() => setMode('blank')}
               className={cn(
                 'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-                mode === 'blank' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
+                mode === 'blank' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
+                tourCreateMode && 'cursor-default opacity-60',
               )}
             >
               Against an account
@@ -610,9 +805,10 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
             <button
               type="button"
               onClick={() => setMode('template')}
+              data-help-tour={tourCreateMode ? 'expense.tour-create.mode-template' : undefined}
               className={cn(
                 'rounded-md px-3 py-1 text-sm font-medium transition-colors',
-                mode === 'template' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
+                mode === 'template' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               From template
@@ -630,10 +826,20 @@ const AddExpenseOrderDialog: React.FC<AddExpenseOrderDialogProps> = ({
           </div>
 
           <div className="flex shrink-0 justify-end gap-2 border-t border-border pt-4">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={tourCreateMode && expenseTourActive}
+            >
               {tc('cancel')}
             </Button>
-            <Button type="submit" disabled={submitting} className="bg-brand-primary hover:bg-brand-primary-hover">
+            <Button
+              type="submit"
+              disabled={submitting}
+              className="bg-brand-primary hover:bg-brand-primary-hover"
+              data-help-tour={tourCreateMode ? 'expense.tour-create.submit' : undefined}
+            >
               {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {t('dlgCreate')}
             </Button>

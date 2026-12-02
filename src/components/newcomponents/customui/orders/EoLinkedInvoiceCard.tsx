@@ -4,9 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
-import { ExternalLink, FileText, Loader2, Plus } from 'lucide-react';
+import { CreditCard, ExternalLink, FileText, Loader2, Plus } from 'lucide-react';
 import AccountInvoiceOverviewPanel from '@/components/newcomponents/customui/accounts/AccountInvoiceOverviewPanel';
 import BlockedActionButton from '@/components/newcomponents/customui/BlockedActionButton';
+import TourRecordPaymentDialog from '@/components/newcomponents/customui/helpGuides/TourRecordPaymentDialog';
 import type { AccountInvoice } from '@/types/accountInvoice';
 import type { ExpenseOrder } from '@/types/expenseOrder';
 import type { ExpenseApprovalSummary } from '@/types/expenseOrder';
@@ -23,6 +24,16 @@ export interface EoLinkedInvoiceCardProps {
   onCreateInvoice: () => void;
   highlighted?: boolean;
   onHighlightDismiss?: () => void;
+  makePaymentButtonId?: string;
+  confirmPaymentButtonId?: string;
+  paymentOpen?: boolean;
+  onPaymentOpenChange?: (open: boolean) => void;
+  onPaymentRecorded?: () => void;
+  invoiceFetchEnabled?: boolean;
+  disableAccountNavigation?: boolean;
+  /** Tour practice payment — never posts to API (see tourRecordPayment.ts). */
+  tourRecordPaymentMode?: boolean;
+  onTourPaymentConfirm?: () => void;
 }
 
 const EoLinkedInvoiceCard: React.FC<EoLinkedInvoiceCardProps> = ({
@@ -34,12 +45,29 @@ const EoLinkedInvoiceCard: React.FC<EoLinkedInvoiceCardProps> = ({
   onCreateInvoice,
   highlighted = false,
   onHighlightDismiss,
+  makePaymentButtonId,
+  confirmPaymentButtonId,
+  paymentOpen = false,
+  onPaymentOpenChange,
+  onPaymentRecorded,
+  invoiceFetchEnabled = true,
+  disableAccountNavigation = false,
+  tourRecordPaymentMode = false,
+  onTourPaymentConfirm,
 }) => {
   const navigate = useNavigate();
   const invoiceId = order.invoice_id;
   const hasInvoice = invoiceId != null;
   const isFinalized = invoice?.invoice_status === 'confirmed';
   const accountId = order.account_id ?? invoice?.account_id ?? null;
+
+  const canTourPay =
+    tourRecordPaymentMode &&
+    invoice &&
+    isFinalized &&
+    invoice.invoice_status !== 'voided' &&
+    invoice.allow_payments &&
+    invoice.payment_status !== 'paid';
 
   const linkedInvoiceLabel =
     invoiceId != null
@@ -49,9 +77,11 @@ const EoLinkedInvoiceCard: React.FC<EoLinkedInvoiceCardProps> = ({
       : null;
 
   const handleViewInAccounts = () => {
-    if (!accountId || invoiceId == null) return;
+    if (disableAccountNavigation || !accountId || invoiceId == null || invoiceId < 0) return;
     navigate(`/accounts/${accountId}?invoiceId=${invoiceId}`);
   };
+
+  const openTourPayment = () => onPaymentOpenChange?.(true);
 
   return (
     <Card
@@ -118,17 +148,31 @@ const EoLinkedInvoiceCard: React.FC<EoLinkedInvoiceCardProps> = ({
               accountName={accountName}
               linkedOrderNumber={order.expense_number}
               showOrderSummary={false}
+              fetchEnabled={invoiceFetchEnabled}
+              paymentsReadOnly={tourRecordPaymentMode}
+              onPaymentRecorded={onPaymentRecorded}
             />
 
             {isFinalized && (
               <div className="flex flex-wrap items-center justify-end gap-3 pt-1 border-t border-border/60">
+                {canTourPay ? (
+                  <Button
+                    id={makePaymentButtonId}
+                    type="button"
+                    size="sm"
+                    onClick={openTourPayment}
+                  >
+                    <CreditCard className="mr-1.5 h-4 w-4" />
+                    Make Payment
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
                   className="shrink-0"
                   onClick={handleViewInAccounts}
-                  disabled={!accountId}
+                  disabled={!accountId || disableAccountNavigation}
                 >
                   <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
                   View on Account
@@ -141,6 +185,17 @@ const EoLinkedInvoiceCard: React.FC<EoLinkedInvoiceCardProps> = ({
                 Invoice is in draft — completing the order will finalize it
               </p>
             )}
+
+            {tourRecordPaymentMode && invoice && canTourPay ? (
+              <TourRecordPaymentDialog
+                open={paymentOpen}
+                onOpenChange={(open) => onPaymentOpenChange?.(open)}
+                invoice={invoice}
+                onConfirm={() => onTourPaymentConfirm?.()}
+                onRecorded={onPaymentRecorded}
+                confirmPaymentButtonId={confirmPaymentButtonId}
+              />
+            ) : null}
           </>
         )}
       </CardContent>

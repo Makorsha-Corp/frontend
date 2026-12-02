@@ -38,6 +38,7 @@ export interface OrdersOverviewTableProps<T extends { id: number | string }> {
   /** When true, table scrolls with parent instead of nested overflow-auto. */
   disableInnerScroll?: boolean;
   getRowClassName?: (row: T) => string;
+  getRowDomProps?: (row: T) => React.HTMLAttributes<HTMLTableRowElement>;
 }
 
 function alignClass(align?: OrdersTableColumnAlign): string {
@@ -62,6 +63,7 @@ function OrdersOverviewTable<T extends { id: number | string }>({
   hideHeader = false,
   disableInnerScroll = false,
   getRowClassName,
+  getRowDomProps,
 }: OrdersOverviewTableProps<T>) {
   const hasToolbar = Boolean(headerActions || titleAddon);
 
@@ -85,6 +87,7 @@ function OrdersOverviewTable<T extends { id: number | string }>({
             key={row.id}
             className={cn('cursor-pointer hover:bg-muted/50', getRowClassName?.(row))}
             onClick={() => onRowClick(row)}
+            {...getRowDomProps?.(row)}
           >
             {columns.map((col) => (
               <TableCell

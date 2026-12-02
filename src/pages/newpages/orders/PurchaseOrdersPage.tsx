@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormatDateFromApi } from '@/hooks/useFormatDateFromApi';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -11,8 +11,6 @@ import {
   useGetPurchaseOrdersPageQuery,
   useGetPurchaseOrderHubStatsQuery,
   useGetPurchaseOrderByIdQuery,
-  useGetPurchaseTourSampleQuery,
-  useResetPurchaseTourSampleMutation,
   useDeletePurchaseOrderMutation,
 } from '@/features/purchaseOrders/purchaseOrdersApi';
 import { useGetAccountsQuery } from '@/features/accounts/accountsApi';
@@ -23,19 +21,36 @@ import { useGetProjectsQuery } from '@/features/projects/projectsApi';
 import { useGetProjectComponentsQuery } from '@/features/projectComponents/projectComponentsApi';
 import type { PurchaseOrder } from '@/types/purchaseOrder';
 import { appToast } from '@/lib/appToast';
-import AddPurchaseOrderDialog from '@/components/newcomponents/customui/orders/AddPurchaseOrderDialog';
+import AddPurchaseOrderDialog, {
+  type PurchaseTourCreateConfig,
+} from '@/components/newcomponents/customui/orders/AddPurchaseOrderDialog';
 import PurchaseOrderDetailPanel from '@/components/newcomponents/customui/orders/PurchaseOrderDetailPanel';
 import PurchaseOrdersOverviewPanel from '@/components/newcomponents/customui/orders/PurchaseOrdersOverviewPanel';
 import PurchaseOrderNavigatorPanel from '@/components/newcomponents/customui/orders/PurchaseOrderNavigatorPanel';
 import { useIsLgScreen } from '@/hooks/useIsLgScreen';
 import { cn } from '@/lib/utils';
+import { useAppSelector } from '@/app/hooks';
+import {
+  PurchaseTourSnapshotProvider,
+  usePurchaseTourSnapshot,
+} from '@/features/helpGuides/purchaseTourSnapshot';
+import {
+  isPurchaseTourSnapshotOrderId,
+  PURCHASE_TOUR_ORDER_ID,
+} from '@/features/helpGuides/purchaseTourSnapshotModel';
+import {
+  buildPurchaseTourCreateConfig,
+  resolveTourPurchaseAccount,
+} from '@/features/helpGuides/purchaseTourSnapshotSeed';
 import { type PurchaseOrderSummaryStats } from './purchaseOrdersOverviewData';
 import { statusesForPoWorkflowFilter } from '@/components/newcomponents/customui/orders/purchaseOrderMilestones';
 import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import { resolveTourFactory } from '@/features/helpGuides/tourEntityResolve';
 import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
 import { setPostTourSampleExplore } from '@/features/helpGuides/helpGuideSession';
 import {
   useCloseFiltersOnTourEvent,
+  useOpenCreatePoOnTourEvent,
   useOpenFiltersOnTourEvent,
   useTourSampleDetail,
 } from '@/features/helpGuides/useTourPreview';
@@ -62,7 +77,7 @@ import {
   type PurchaseOrderDestinationLookups,
 } from './resolvePurchaseOrderDestinationLabel';
 
-const PurchaseOrdersPage: React.FC = () => {
+const PurchaseOrdersPageContent: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const factorySeed = parsePageFactoryFilterParam(searchParams.get('factory'));
   const { factoryFilter, setPageFactory } = usePageFactoryScope({
@@ -83,6 +98,7 @@ const PurchaseOrdersPage: React.FC = () => {
   }, []);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [tourCreateOpen, setTourCreateOpen] = useState(false);
   const [filtersPopoverOpen, setFiltersPopoverOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const isLgScreen = useIsLgScreen();
@@ -237,22 +253,56 @@ const PurchaseOrdersPage: React.FC = () => {
   });
 
   const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.purchaseOrders]);
-  const needTourSampleMeta =
-    tourSample.tourActive || tourSample.postTourExplore || tourSample.sampleOpen;
-  const { data: purchaseTourSample } = useGetPurchaseTourSampleQuery(undefined, {
-    skip: !needTourSampleMeta,
-  });
-  const [resetPurchaseTourSample] = useResetPurchaseTourSampleMutation();
+  const {
+    state: tourSnapshot,
+    seed: seedTourSnapshot,
+    clear: clearTourSnapshot,
+  } = usePurchaseTourSnapshot();
+  const { workspace, user } = useAppSelector((s) => s.auth);
   const tourWasActiveRef = useRef(false);
   const sampleOpenWasRef = useRef(false);
-  const purchaseTourSampleIdRef = useRef<number | null>(null);
-  if (purchaseTourSample?.id != null) {
-    purchaseTourSampleIdRef.current = purchaseTourSample.id;
-  }
+
+  const tourAccount = useMemo(() => resolveTourPurchaseAccount(accounts), [accounts]);
+  const tourFactory = useMemo(() => resolveTourFactory(factories), [factories]);
+
+  const seedSnapshotIfNeeded = useCallback(() => {
+    if (tourSnapshot.active) return;
+    if (workspace?.id == null || user?.id == null) return;
+    if (tourAccount == null || tourFactory == null) return;
+    seedTourSnapshot({
+      workspaceId: workspace.id,
+      userId: user.id,
+      userName: user.name ?? user.email ?? null,
+      accountId: tourAccount.id,
+      factoryId: tourFactory.id,
+    });
+  }, [tourSnapshot.active, workspace?.id, user, tourAccount, tourFactory, seedTourSnapshot]);
+
+  const openAddPurchaseOrder = useCallback(() => {
+    if (tourSample.tourActive) {
+      setTourCreateOpen(true);
+      return;
+    }
+    setIsAddOpen(true);
+  }, [tourSample.tourActive]);
+
+  const tourCreateConfig = useMemo((): PurchaseTourCreateConfig | null => {
+    if (!tourSample.tourActive || tourAccount == null || tourFactory == null) return null;
+    return buildPurchaseTourCreateConfig({
+      accountId: tourAccount.id,
+      factoryId: tourFactory.id,
+    });
+  }, [tourSample.tourActive, tourAccount, tourFactory]);
+
   useOpenFiltersOnTourEvent('po-filters-bar', setFiltersPopoverOpen);
   useCloseFiltersOnTourEvent('po-filters-bar', setFiltersPopoverOpen);
+  useOpenCreatePoOnTourEvent(setTourCreateOpen);
   useEffect(() => {
-    if (!tourSample.tourActive) setFiltersPopoverOpen(false);
+    if (!tourSample.tourActive) {
+      setFiltersPopoverOpen(false);
+      setTourCreateOpen(false);
+      setIsAddOpen(false);
+    }
   }, [tourSample.tourActive]);
 
   const destinationLookups = useMemo((): PurchaseOrderDestinationLookups => {
@@ -289,12 +339,7 @@ const PurchaseOrdersPage: React.FC = () => {
       );
       return;
     }
-    if (
-      !tourSample.tourActive &&
-      !tourSample.postTourExplore &&
-      purchaseTourSampleIdRef.current != null &&
-      parsed === purchaseTourSampleIdRef.current
-    ) {
+    if (!tourSample.tourActive && !tourSample.postTourExplore && parsed === PURCHASE_TOUR_ORDER_ID) {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -344,29 +389,8 @@ const PurchaseOrdersPage: React.FC = () => {
   const exitPostTourSampleExplore = useCallback(() => {
     setPostTourSampleExplore(false);
     tourSample.closeSample();
-    const sampleId = purchaseTourSampleIdRef.current;
-    if (sampleId != null && selectedOrderId === sampleId) {
-      setSelectedOrderId(null);
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.delete('orderId');
-          return next;
-        },
-        { replace: true },
-      );
-    }
-    void resetPurchaseTourSample()
-      .unwrap()
-      .catch(() => {
-        appToast.error('Could not restore the sample order');
-      });
-  }, [
-    resetPurchaseTourSample,
-    selectedOrderId,
-    setSearchParams,
-    tourSample,
-  ]);
+    clearTourSnapshot();
+  }, [clearTourSnapshot, tourSample]);
 
   const postTourExploreToastShownRef = useRef(false);
 
@@ -389,6 +413,7 @@ const PurchaseOrdersPage: React.FC = () => {
       setPostTourSampleExplore(false);
       tourSample.closeSample();
       sampleOpenWasRef.current = false;
+      clearTourSnapshot();
       setSelectedOrderId(null);
       setSearchParams(
         (prev) => {
@@ -398,15 +423,12 @@ const PurchaseOrdersPage: React.FC = () => {
         },
         { replace: true },
       );
-      void resetPurchaseTourSample()
-        .unwrap()
-        .catch(() => {
-          appToast.error('Could not restore the sample order');
-        });
       return;
     }
 
     if (tourSample.postTourExplore) {
+      setTourCreateOpen(false);
+      setIsAddOpen(false);
       if (typeof document !== 'undefined') {
         requestAnimationFrame(() => {
           const el = document.activeElement;
@@ -416,8 +438,11 @@ const PurchaseOrdersPage: React.FC = () => {
       return;
     }
 
+    setTourCreateOpen(false);
+    setIsAddOpen(false);
     tourSample.closeSample();
     sampleOpenWasRef.current = false;
+    clearTourSnapshot();
     setSelectedOrderId(null);
     setSearchParams(
       (prev) => {
@@ -427,24 +452,17 @@ const PurchaseOrdersPage: React.FC = () => {
       },
       { replace: true },
     );
-    void resetPurchaseTourSample()
-      .unwrap()
-      .catch(() => {
-        appToast.error('Could not restore the sample order');
-      });
     if (typeof document !== 'undefined') {
       requestAnimationFrame(() => {
         const el = document.activeElement;
         if (el instanceof HTMLElement) el.blur();
       });
     }
-  }, [tourSample, resetPurchaseTourSample, setSearchParams]);
+  }, [tourSample, clearTourSnapshot, setSearchParams]);
 
-  /** Sample off overview while guide off — unless post-tour explore. */
   useEffect(() => {
     if (tourSample.tourActive || tourSample.postTourExplore) return;
-    const sampleId = purchaseTourSampleIdRef.current;
-    if (sampleId == null || selectedOrderId !== sampleId) return;
+    if (!isPurchaseTourSnapshotOrderId(selectedOrderId)) return;
     setSelectedOrderId(null);
     setSearchParams(
       (prev) => {
@@ -456,30 +474,36 @@ const PurchaseOrdersPage: React.FC = () => {
     );
   }, [tourSample.tourActive, tourSample.postTourExplore, selectedOrderId, setSearchParams]);
 
-  /** Back to overview or pick another PO — end explore and reset sample. */
   useEffect(() => {
     if (!tourSample.postTourExplore) return;
-    const sampleId = purchaseTourSampleIdRef.current;
-    if (sampleId == null) return;
-    if (selectedOrderId === sampleId) return;
-    exitPostTourSampleExplore();
-  }, [tourSample.postTourExplore, selectedOrderId, exitPostTourSampleExplore]);
+    if (!tourSnapshot.active) return;
+    if (selectedOrderId != null) exitPostTourSampleExplore();
+  }, [tourSample.postTourExplore, selectedOrderId, tourSnapshot.active, exitPostTourSampleExplore]);
 
   useEffect(() => {
-    const open = tourSample.sampleOpen;
-    if (!open) {
+    if (!tourSample.sampleOpen) {
       sampleOpenWasRef.current = false;
       return;
     }
-    // Wait for sample id — do not mark "was open" until then or Next on sample step never selects (RTK race).
-    if (purchaseTourSample == null) return;
-
     const wasOpen = sampleOpenWasRef.current;
     sampleOpenWasRef.current = true;
     if (wasOpen) return;
-    if (selectedOrderId === purchaseTourSample.id) return;
-    setSelectedOrder(purchaseTourSample.id);
-  }, [tourSample.sampleOpen, purchaseTourSample, selectedOrderId, setSelectedOrder]);
+    seedSnapshotIfNeeded();
+  }, [tourSample.sampleOpen, seedSnapshotIfNeeded]);
+
+  const closeSnapshotDetail = useCallback(() => {
+    clearTourSnapshot();
+    tourSample.closeSample();
+    if (tourSample.postTourExplore) {
+      setPostTourSampleExplore(false);
+    }
+  }, [clearTourSnapshot, tourSample]);
+
+  const showSnapshotDetail =
+    tourSnapshot.active &&
+    (tourSample.sampleOpen || tourSample.tourActive || tourSample.postTourExplore);
+  const snapshotOrder = showSnapshotDetail ? tourSnapshot.order : null;
+  const detailOrder = snapshotOrder ?? selectedOrder;
 
   const formatCurrency = (v: number | null | undefined) =>
     v != null
@@ -536,11 +560,14 @@ const PurchaseOrdersPage: React.FC = () => {
     <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <PurchaseOrdersPageHeader
-          selectedOrderNumber={selectedOrder?.po_number ?? null}
-          onClearSelection={() => setSelectedOrder(null)}
+          selectedOrderNumber={detailOrder?.po_number ?? null}
+          onClearSelection={() => {
+            if (showSnapshotDetail) closeSnapshotDetail();
+            else setSelectedOrder(null);
+          }}
           searchInput={searchInput}
           onSearchInputChange={setSearchInput}
-          onAdd={() => setIsAddOpen(true)}
+          onAdd={openAddPurchaseOrder}
           headerToolbarExtras={
             <PurchaseOrderHeaderFilters
               open={filtersPopoverOpen}
@@ -578,7 +605,7 @@ const PurchaseOrdersPage: React.FC = () => {
           {/* Navigator panel */}
           <PurchaseOrderNavigatorPanel
             className={cn(
-              (selectedOrder || tourSample.sampleOpen) && 'max-lg:hidden',
+              (detailOrder != null || tourSample.sampleOpen) && 'max-lg:hidden',
               !isLgScreen && 'flex-1 border-r-0'
             )}
             orders={orders}
@@ -605,16 +632,16 @@ const PurchaseOrdersPage: React.FC = () => {
               setSelectedOrder(id);
             }}
             showSample={tourSample.tourActive || tourSample.postTourExplore}
+            showTourSampleRow={tourSample.postTourExplore}
             hideRealOrders={tourSample.tourActive}
-            sampleSelected={
-              tourSample.sampleOpen || selectedOrderId === purchaseTourSample?.id
-            }
+            sampleSelected={showSnapshotDetail}
             onSelectSample={() => {
+              setSelectedOrder(null);
+              seedSnapshotIfNeeded();
               tourSample.openSample();
-              if (purchaseTourSample) setSelectedOrder(purchaseTourSample.id);
             }}
             onDeleteOrder={handleDelete}
-            onAddOrder={() => setIsAddOpen(true)}
+            onAddOrder={openAddPurchaseOrder}
             accountName={accountName}
             destinationLabel={destinationLabel}
             formatCurrency={formatCurrency}
@@ -625,19 +652,22 @@ const PurchaseOrdersPage: React.FC = () => {
           <div
             className={cn(
               'flex-1 min-w-0 min-h-0 overflow-hidden',
-              !selectedOrder && !tourSample.sampleOpen && 'max-lg:hidden'
+              !detailOrder && !tourSample.sampleOpen && 'max-lg:hidden'
             )}
           >
-            {selectedOrder ? (
+            {detailOrder ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                {isOffFilteredPage && !selectedOrder.is_tour_sample ? (
+                {isOffFilteredPage && selectedOrder && !selectedOrder.is_tour_sample ? (
                   <OrderHubOffPageSelectionBanner orderLabel={selectedOrder.po_number} />
                 ) : null}
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <PurchaseOrderDetailPanel
-                    order={selectedOrder}
-                    onClose={() => setSelectedOrder(null)}
-                    skipOrderRefetch={selectedFromList != null}
+                    order={detailOrder}
+                    onClose={() => {
+                      if (showSnapshotDetail) closeSnapshotDetail();
+                      else setSelectedOrder(null);
+                    }}
+                    skipOrderRefetch={!showSnapshotDetail && selectedFromList != null}
                     showCompleteOrders={showCompleteOrders}
                   />
                 </div>
@@ -663,17 +693,32 @@ const PurchaseOrdersPage: React.FC = () => {
       </div>
 
       <AddPurchaseOrderDialog
-        open={isAddOpen}
-        onOpenChange={setIsAddOpen}
+        open={isAddOpen || tourCreateOpen}
+        onOpenChange={(next) => {
+          if (tourCreateOpen) setTourCreateOpen(next);
+          else setIsAddOpen(next);
+        }}
         accounts={accounts}
         factories={factories}
+        tourCreateConfig={tourCreateOpen ? tourCreateConfig : null}
         onSuccess={(order) => {
-          setSelectedOrder(order.id);
           setIsAddOpen(false);
+          setTourCreateOpen(false);
+          if (isPurchaseTourSnapshotOrderId(order.id)) {
+            seedSnapshotIfNeeded();
+            return;
+          }
+          setSelectedOrder(order.id);
         }}
       />
     </>
   );
 };
+
+const PurchaseOrdersPage: React.FC = () => (
+  <PurchaseTourSnapshotProvider>
+    <PurchaseOrdersPageContent />
+  </PurchaseTourSnapshotProvider>
+);
 
 export default PurchaseOrdersPage;

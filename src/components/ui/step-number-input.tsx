@@ -57,10 +57,30 @@ export interface StepNumberInputProps extends Omit<InputProps, 'type' | 'step' |
   buttonStep?: number;
   min?: number;
   max?: number;
+  /** When set, tour spotlight + driver target this wrapper (chevrons stay clickable). */
+  dataHelpTour?: string;
+  /** Tour spotlight target for the increment (up) chevron. */
+  incrementDataHelpTour?: string;
 }
 
 const StepNumberInput = React.forwardRef<HTMLInputElement, StepNumberInputProps>(
-  ({ step = 1, buttonStep, min, max, className, onChange, onKeyDown, onWheel, disabled, ...props }, ref) => {
+  (
+    {
+      step = 1,
+      buttonStep,
+      min,
+      max,
+      className,
+      onChange,
+      onKeyDown,
+      onWheel,
+      disabled,
+      dataHelpTour,
+      incrementDataHelpTour,
+      ...props
+    },
+    ref,
+  ) => {
     const increment = buttonStep ?? step;
     const inputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -100,7 +120,7 @@ const StepNumberInput = React.forwardRef<HTMLInputElement, StepNumberInputProps>
     };
 
     return (
-      <div className="relative">
+      <div className="relative" data-help-tour={dataHelpTour}>
         <Input
           ref={setRefs}
           type="number"
@@ -123,6 +143,7 @@ const StepNumberInput = React.forwardRef<HTMLInputElement, StepNumberInputProps>
             tabIndex={-1}
             disabled={disabled}
             aria-label="Increase value"
+            data-help-tour={incrementDataHelpTour}
             className="pointer-events-auto flex flex-1 items-center justify-center text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             onClick={() => stepBy(1)}
           >

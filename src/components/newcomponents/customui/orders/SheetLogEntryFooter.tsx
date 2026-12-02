@@ -12,6 +12,11 @@ import type { WorkOrderTemplate } from '@/types/workOrderTemplate';
 import type { Account } from '@/types/account';
 import type { WorkspaceMember } from '@/types/workspace';
 import type { WorkOrder } from '@/types/workOrder';
+import type { WorkTourCreateConfig } from '@/features/helpGuides/workTourCreateSeed';
+import { WORK_TOUR_FAKE_FACTORY_ID } from '@/features/helpGuides/workTourCreateSeed';
+import { WORK_TOUR_PRESET } from '@/features/helpGuides/workTourPreset';
+import { useHelpGuideTourActive } from '@/features/helpGuides/helpGuideSession';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
 
 const CLOSE_ANIMATION_MS = 200;
 
@@ -38,6 +43,7 @@ export interface SheetLogEntryFooterProps {
   highlight?: boolean;
   onHighlightDismiss?: () => void;
   className?: string;
+  tourCreateConfig?: WorkTourCreateConfig | null;
 }
 
 const SheetLogEntryFooter = React.forwardRef<HTMLDivElement, SheetLogEntryFooterProps>(
@@ -63,15 +69,21 @@ const SheetLogEntryFooter = React.forwardRef<HTMLDivElement, SheetLogEntryFooter
       highlight = false,
       onHighlightDismiss,
       className,
+      tourCreateConfig = null,
     },
     ref,
   ) => {
+    const workTourShell = useHelpGuideTourActive([HELP_GUIDE_TOUR_ID.workOrders]) && tourCreateConfig;
     const [isClosing, setIsClosing] = useState(false);
     const closeTimerRef = useRef<number | null>(null);
-    const canAdd = factoryId != null;
+    const canAdd = factoryId != null || Boolean(workTourShell);
     const isDisabled = disabled || !canAdd;
     const dateLabel = format(parseISO(sheetDate), 'dd.MM.yyyy (EEE)');
-    const scopeLabel = factoryLabel ?? (canAdd ? 'Factory selected' : 'Select factory');
+    const tourScopeLabel =
+      workTourShell && (factoryId == null || factoryId === WORK_TOUR_FAKE_FACTORY_ID);
+    const scopeLabel = tourScopeLabel
+      ? WORK_TOUR_PRESET.factoryLabel
+      : factoryLabel ?? (canAdd ? 'Factory selected' : 'Select factory');
     const isExpanded = open || isClosing;
 
     const requestClose = useCallback(() => {
@@ -109,6 +121,7 @@ const SheetLogEntryFooter = React.forwardRef<HTMLDivElement, SheetLogEntryFooter
       <Collapsible open={isExpanded} onOpenChange={handleOpenChange}>
         <div
           ref={ref}
+          data-help-tour={workTourShell ? 'work-orders.tour-create.shell' : undefined}
           className={cn(
             'relative z-30 shrink-0 overflow-visible border-t-2 border-brand-primary/20 bg-muted/30',
             isClosing
@@ -175,6 +188,7 @@ const SheetLogEntryFooter = React.forwardRef<HTMLDivElement, SheetLogEntryFooter
                   showFooterHeader={false}
                   showWorkDate
                   disabled={isDisabled}
+                  tourCreateConfig={tourCreateConfig}
                   onSuccess={() => {
                     onSuccess?.();
                     requestClose();

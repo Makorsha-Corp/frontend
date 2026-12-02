@@ -19,6 +19,22 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useCreatePurchaseOrderMutation } from '@/features/purchaseOrders/purchaseOrdersApi';
+import {
+  HELP_GUIDE_OPEN_TOUR_PO_ITEM_PICKER_EVENT,
+  HELP_GUIDE_PO_CREATE_DONE_EVENT,
+  HELP_GUIDE_TOUR_ITEM_PICKED_EVENT,
+  HELP_GUIDE_TOUR_LINE_ADDED_EVENT,
+  HELP_GUIDE_TOUR_LINE_DRAFT_AUTOFILL_EVENT,
+  HELP_GUIDE_TOUR_LINE_DRAFT_PRICE_READY_EVENT,
+  HELP_GUIDE_TOUR_LINE_DRAFT_QTY_READY_EVENT,
+  useHelpGuideTourActive,
+} from '@/features/helpGuides/helpGuideSession';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import {
+  findTourItemIdByName,
+  PURCHASE_TOUR_CREATE_LINE1,
+  PURCHASE_TOUR_CREATE_LINE2,
+} from '@/features/helpGuides/purchaseTourCreateSeed';
 import { useGetItemsQuery } from '@/features/items/itemsApi';
 import type { Account } from '@/types/account';
 import type { Factory } from '@/types/factory';
@@ -47,6 +63,15 @@ export interface PurchaseOrderShortageSeed {
   quantity: number;
 }
 
+export interface PurchaseTourCreateConfig {
+  tourPoId: number;
+  accountId: number | null;
+  destinationId: number;
+  description: string | null;
+  destinationDisplayName: string;
+  destinationTypeLabel: string;
+}
+
 interface AddPurchaseOrderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -55,6 +80,8 @@ interface AddPurchaseOrderDialogProps {
   onSuccess: (order: { id: number }) => void;
   /** Prefill one storage line. Saving does not put stock on the shelf. */
   shortageSeed?: PurchaseOrderShortageSeed | null;
+  /** Purchase help tour: same dialog, restricted fields and tour item picker. */
+  tourCreateConfig?: PurchaseTourCreateConfig | null;
 }
 
 const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
@@ -64,9 +91,12 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
   factories,
   onSuccess,
   shortageSeed = null,
+  tourCreateConfig = null,
 }) => {
   const { t } = useTranslation('orders');
   const { t: tc } = useTranslation('common');
+  const purchaseTourActive = useHelpGuideTourActive([HELP_GUIDE_TOUR_ID.purchaseOrders]);
+  const tourCreateMode = Boolean(tourCreateConfig && open);
   const [accountId, setAccountId] = useState<string>('');
   const [destinationType, setDestinationType] = useState<'storage' | 'machine' | 'project'>('storage');
   const [destinationId, setDestinationId] = useState<string>('');
@@ -82,6 +112,7 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
   const [machineDisplayLine, setMachineDisplayLine] = useState('');
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const [itemPickerOpen, setItemPickerOpen] = useState(false);
+  const [tourOilPickerOpen, setTourOilPickerOpen] = useState(false);
   const [isCreateItemOpen, setIsCreateItemOpen] = useState(false);
   const [addHintOpen, setAddHintOpen] = useState(false);
   const [unaddedHintOpen, setUnaddedHintOpen] = useState(false);
@@ -94,13 +125,18 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
     dismissAddButtonHighlight,
   } = useLineItemAddButtonHighlight();
 
-  const [createOrder, { isLoading }] = useCreatePurchaseOrderMutation();
+  const [createOrder, { isLoading: isCreating }] = useCreatePurchaseOrderMutation();
+  const isLoading = isCreating;
   const globalFactory = useGlobalFactory();
   const { markFactoryEdited: markDestinationFactoryEdited } = useAutoSelectGlobalFactory(
     open,
     setDestinationId,
     shortageSeed?.factoryId,
     open && destinationType === 'storage'
+  );
+  const { data: itemsList = [], refetch: refetchItems } = useGetItemsQuery(
+    { skip: 0, limit: 100 },
+    { skip: !open },
   );
 
   const shortageSeedAppliedRef = useRef(false);
@@ -109,7 +145,7 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
       shortageSeedAppliedRef.current = false;
       return;
     }
-    if (!shortageSeed || shortageSeedAppliedRef.current) return;
+    if (!shortageSeed || shortageSeedAppliedRef.current || tourCreateMode) return;
     shortageSeedAppliedRef.current = true;
     setDestinationType('storage');
     setDestinationId(String(shortageSeed.factoryId));
@@ -118,8 +154,69 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
     setItemId(String(shortageSeed.itemId));
     setQty(String(shortageSeed.quantity));
     setUnitPrice('');
-  }, [open, shortageSeed]);
-  const { data: itemsList = [], refetch: refetchItems } = useGetItemsQuery({ skip: 0, limit: 100 }, { skip: !open });
+  }, [open, shortageSeed, tourCreateMode]);
+
+  const tourCreateSeedAppliedRef = useRef(false);
+  const tourLineDraftAutofillPendingRef = useRef(false);
+  const tourLineDraftQtyAdvanceEmittedRef = useRef(false);
+  const tourLineDraftPriceAdvanceEmittedRef = useRef(false);
+  useEffect(() => {
+    if (!open || !tourCreateConfig) {
+      tourCreateSeedAppliedRef.current = false;
+      return;
+    }
+    if (tourCreateSeedAppliedRef.current) return;
+    tourCreateSeedAppliedRef.current = true;
+    setDestinationType('storage');
+    setDestinationId(String(tourCreateConfig.destinationId));
+    setAccountId(tourCreateConfig.accountId != null ? String(tourCreateConfig.accountId) : '');
+    setDescription(tourCreateConfig.description ?? '');
+    setProductionBatchId('');
+    setItems([]);
+    setItemId('');
+    setQty('');
+    setUnitPrice('');
+    setTourOilPickerOpen(false);
+  }, [open, tourCreateConfig]);
+
+  useEffect(() => {
+    if (!tourCreateMode || itemsList.length === 0) return;
+    const line1Id = findTourItemIdByName(itemsList, PURCHASE_TOUR_CREATE_LINE1.name);
+    if (line1Id == null) return;
+    if (items.some((line) => line.item_id === line1Id)) return;
+    setItems([
+      {
+        item_id: line1Id,
+        quantity_ordered: PURCHASE_TOUR_CREATE_LINE1.quantity_ordered,
+        unit_price: PURCHASE_TOUR_CREATE_LINE1.unit_price,
+      },
+    ]);
+  }, [tourCreateMode, itemsList, items]);
+
+  useEffect(() => {
+    if (!tourCreateMode) return;
+    const onOpenPicker = () => setTourOilPickerOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_TOUR_PO_ITEM_PICKER_EVENT, onOpenPicker);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_TOUR_PO_ITEM_PICKER_EVENT, onOpenPicker);
+  }, [tourCreateMode]);
+
+  useEffect(() => {
+    const hide = tourCreateMode && tourOilPickerOpen;
+    document.body.classList.toggle('help-guide-hide-driver-popover', hide);
+    return () => {
+      document.body.classList.remove('help-guide-hide-driver-popover');
+    };
+  }, [tourCreateMode, tourOilPickerOpen]);
+
+  const line1ItemId = useMemo(() => {
+    if (!tourCreateMode) return null;
+    return findTourItemIdByName(itemsList, PURCHASE_TOUR_CREATE_LINE1.name);
+  }, [tourCreateMode, itemsList]);
+
+  const line2ItemId = useMemo(() => {
+    if (!tourCreateMode) return null;
+    return findTourItemIdByName(itemsList, PURCHASE_TOUR_CREATE_LINE2.name);
+  }, [tourCreateMode, itemsList]);
 
   const usedItemIds = useMemo(() => new Set(items.map((line) => line.item_id)), [items]);
 
@@ -144,11 +241,20 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
     setUnitPrice('');
     setMachineDisplayLine('');
     setMachinePickerOpen(false);
+    setItemPickerOpen(false);
+    setTourOilPickerOpen(false);
     setAddHintOpen(false);
     setUnaddedHintOpen(false);
     dismissAddButtonHighlight();
     setEditingItemId(null);
   };
+
+  useEffect(() => {
+    if (open) return;
+    reset();
+    tourCreateSeedAppliedRef.current = false;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- wipe form when dialog closes only
+  }, [open]);
 
   const canAddLineItem = (() => {
     if (!itemId.trim() || !qty.trim()) return false;
@@ -164,6 +270,38 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
   useEffect(() => {
     if (canAddLineItem) setAddHintOpen(false);
   }, [canAddLineItem]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !purchaseTourActive) return;
+    const onAutofill = () => {
+      tourLineDraftAutofillPendingRef.current = true;
+      tourLineDraftQtyAdvanceEmittedRef.current = true;
+      tourLineDraftPriceAdvanceEmittedRef.current = true;
+      setQty(String(PURCHASE_TOUR_CREATE_LINE2.quantity_ordered));
+      setUnitPrice(String(PURCHASE_TOUR_CREATE_LINE2.unit_price));
+    };
+    window.addEventListener(HELP_GUIDE_TOUR_LINE_DRAFT_AUTOFILL_EVENT, onAutofill);
+    return () => window.removeEventListener(HELP_GUIDE_TOUR_LINE_DRAFT_AUTOFILL_EVENT, onAutofill);
+  }, [tourCreateMode, purchaseTourActive]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !purchaseTourActive || !itemId.trim()) return;
+    if (tourLineDraftQtyAdvanceEmittedRef.current) return;
+    const q = parseFloat(qty);
+    if (Number.isNaN(q) || q !== PURCHASE_TOUR_CREATE_LINE2.quantity_ordered) return;
+    tourLineDraftQtyAdvanceEmittedRef.current = true;
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_LINE_DRAFT_QTY_READY_EVENT));
+  }, [qty, itemId, tourCreateMode, purchaseTourActive]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !purchaseTourActive || !itemId.trim()) return;
+    if (tourLineDraftPriceAdvanceEmittedRef.current) return;
+    if (!unitPrice.trim()) return;
+    const p = parseFloat(unitPrice);
+    if (Number.isNaN(p) || p !== PURCHASE_TOUR_CREATE_LINE2.unit_price) return;
+    tourLineDraftPriceAdvanceEmittedRef.current = true;
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_LINE_DRAFT_PRICE_READY_EVENT));
+  }, [unitPrice, itemId, tourCreateMode, purchaseTourActive]);
 
   useEffect(() => {
     if (!hasUnaddedItemDraft) {
@@ -203,6 +341,16 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
     setItemPickerOpen(false);
   };
 
+  const handleTourCatalogItemSelect = (selection: ItemSelection) => {
+    if (line2ItemId == null || selection.itemId !== line2ItemId) return;
+    if (usedItemIds.has(line2ItemId)) return;
+    setItemId(String(selection.itemId));
+    setTourOilPickerOpen(false);
+    tourLineDraftQtyAdvanceEmittedRef.current = false;
+    tourLineDraftPriceAdvanceEmittedRef.current = false;
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_ITEM_PICKED_EVENT));
+  };
+
   const handleCreateItemSuccess = (newItem: Item) => {
     void refetchItems();
     setItemId(String(newItem.id));
@@ -231,7 +379,22 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
     setUnitPrice('');
     setAddHintOpen(false);
     dismissAddButtonHighlight();
+    if (tourCreateMode && purchaseTourActive) {
+      const tourQtyOk = q === PURCHASE_TOUR_CREATE_LINE2.quantity_ordered;
+      const tourPriceOk = p === PURCHASE_TOUR_CREATE_LINE2.unit_price;
+      if (tourQtyOk && tourPriceOk) {
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_LINE_ADDED_EVENT));
+      }
+    }
   };
+
+  useEffect(() => {
+    if (!tourCreateMode || !purchaseTourActive || !tourLineDraftAutofillPendingRef.current) return;
+    if (!canAddLineItem) return;
+    tourLineDraftAutofillPendingRef.current = false;
+    handleAddItemClick();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- run add when autofill draft is valid
+  }, [qty, unitPrice, canAddLineItem, tourCreateMode, purchaseTourActive]);
 
   const handleRemoveItem = (idx: number) => {
     const removed = items[idx];
@@ -268,7 +431,7 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     // Ignore accidental submits while nested selector dialogs are open.
-    if (accountPickerOpen || machinePickerOpen || itemPickerOpen) {
+    if (accountPickerOpen || machinePickerOpen || itemPickerOpen || tourOilPickerOpen) {
       return;
     }
     const did = parseInt(destinationId, 10);
@@ -299,6 +462,21 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
     if (items.length === 0) {
       appToast.error(t('dlgAddAtLeastOne'));
       return;
+    }
+
+    if (tourCreateConfig) {
+      if (items.length < 2) {
+        appToast.error('Add the second line item for this tour, then save.');
+        return;
+      }
+      if (purchaseTourActive) {
+        appToast.success(t('dlgPoCreated'));
+        reset();
+        onSuccess({ id: tourCreateConfig.tourPoId });
+        onOpenChange(false);
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_PO_CREATE_DONE_EVENT));
+        return;
+      }
     }
 
     const orderData: CreatePurchaseOrder = {
@@ -340,14 +518,20 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
       </div>
 
       <div className="space-y-2 shrink-0 rounded-lg border border-border bg-muted/20 p-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          data-help-tour={tourCreateMode ? 'purchase.tour-create.select-item' : undefined}
+        >
           <div className="min-w-0 flex-1">
             <ItemSelectSummaryButton
               ariaLabel={t('dlgSelectItem')}
               emptyLabel={t('dlgSelectItem')}
               selectedLabel={selectedItemLabel}
               staleNumericId={itemId || null}
-              onClick={() => setItemPickerOpen(true)}
+              onClick={() => {
+                if (tourCreateMode) setTourOilPickerOpen(true);
+                else setItemPickerOpen(true);
+              }}
               className="h-10"
             />
           </div>
@@ -356,7 +540,8 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
           </span>
           <Button
             type="button"
-            className="h-10 shrink-0 bg-brand-primary hover:bg-brand-primary-hover text-primary-foreground"
+            disabled={tourCreateMode}
+            className="h-10 shrink-0 bg-brand-primary hover:bg-brand-primary-hover text-primary-foreground disabled:opacity-50"
             onClick={() => setIsCreateItemOpen(true)}
           >
             {t('dlgCreateItemPlus')}
@@ -372,6 +557,7 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
               onChange={(e) => setQty(e.target.value)}
               placeholder="0"
               className="bg-background"
+              dataHelpTour={tourCreateMode ? 'purchase.tour-create.line-draft-qty' : undefined}
             />
           </div>
           <div className="grid flex-1 min-w-[5.5rem] gap-1">
@@ -383,9 +569,14 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
               onChange={(e) => setUnitPrice(e.target.value)}
               placeholder={t('dlgOptional')}
               className="bg-background"
+              dataHelpTour={tourCreateMode ? 'purchase.tour-create.line-draft-price' : undefined}
             />
           </div>
-          <div className="relative shrink-0" data-add-item-hint-root>
+          <div
+            className="relative shrink-0"
+            data-add-item-hint-root
+            data-help-tour={tourCreateMode ? 'purchase.tour-create.line-draft-add' : undefined}
+          >
             {addHintOpen && !canAddLineItem ? (
               <div
                 role="tooltip"
@@ -424,6 +615,10 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
           items.map((it, idx) => {
             const item = itemsList.find((i) => i.id === it.item_id);
             const unitSuffix = item?.unit ? ` ${item.unit}` : '';
+            const isTourLockedLine =
+              tourCreateMode &&
+              line1ItemId != null &&
+              (it.item_id === line1ItemId || (line2ItemId != null && it.item_id === line2ItemId));
             const isEditing = editingItemId === it.item_id;
             const priceStr =
               it.unit_price != null
@@ -476,31 +671,41 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-0.5">
-                  {isEditing ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 px-2 text-xs"
-                      onClick={() => setEditingItemId(null)}
-                    >
-                      {t('dlgDone')}
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
-                      onClick={() => setEditingItemId(it.item_id)}
-                      aria-label={t('dlgEditNamed', { name: item?.name ?? t('dlgItemFallback') })}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
+                  {isTourLockedLine ? null : (
+                    <>
+                      {isEditing ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-xs"
+                          onClick={() => setEditingItemId(null)}
+                        >
+                          {t('dlgDone')}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8"
+                          onClick={() => setEditingItemId(it.item_id)}
+                          aria-label={t('dlgEditNamed', { name: item?.name ?? t('dlgItemFallback') })}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={() => handleRemoveItem(idx)}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </>
                   )}
-                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleRemoveItem(idx)}>
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
                 </div>
               </div>
             );
@@ -516,6 +721,7 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
         <Label>{t('dlgDestTypeRequired')}</Label>
         <Select
           value={destinationType}
+          disabled={tourCreateMode}
           onValueChange={(v) => {
             setDestinationType(v as 'storage' | 'machine' | 'project');
             setDestinationId('');
@@ -537,6 +743,7 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
           <Label>{t('dlgFactoryRequired')}</Label>
           <Select
             value={destinationId || '__none__'}
+            disabled={tourCreateMode}
             onValueChange={(v) => {
               markDestinationFactoryEdited();
               setDestinationId(v === '__none__' ? '' : v);
@@ -550,7 +757,11 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
               <SelectItem value="__none__">{t('dlgSelectFactoryEllipsis')}</SelectItem>
               {factories.map((f) => (
                 <SelectItem key={f.id} value={f.id.toString()}>
-                  {f.name} ({f.abbreviation})
+                  {tourCreateMode &&
+                  tourCreateConfig &&
+                  f.id === tourCreateConfig.destinationId
+                    ? tourCreateConfig.destinationDisplayName
+                    : `${f.name} (${f.abbreviation})`}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -599,7 +810,11 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
       <div>
         <Label>{t('dlgSupplier')}</Label>
         <AccountSelectSummaryButton
-          onClick={() => setAccountPickerOpen(true)}
+          onClick={() => {
+            if (tourCreateMode) return;
+            setAccountPickerOpen(true);
+          }}
+          className={cn(tourCreateMode && 'pointer-events-none opacity-80')}
           ariaLabel={
             accountId
               ? `Change supplier. Current account ID ${accountId}`
@@ -622,7 +837,13 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
       </div>
       <div>
         <Label>{t('dlgDescription')}</Label>
-        <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('dlgOptional')} className="mt-1" />
+        <Input
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder={t('dlgOptional')}
+          className="mt-1"
+          readOnly={tourCreateMode}
+        />
       </div>
       <ProductionBatchPicker value={productionBatchId} onChange={setProductionBatchId} />
     </div>
@@ -630,8 +851,17 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex h-[66vh] max-h-[66vh] w-[min(56rem,94vw)] max-w-none flex-col gap-4 overflow-hidden p-6 sm:max-w-none">
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && tourCreateMode && purchaseTourActive) return;
+          onOpenChange(next);
+        }}
+      >
+        <DialogContent
+          data-help-tour={tourCreateMode ? 'purchase.tour-create.shell' : undefined}
+          className="flex h-[66vh] max-h-[66vh] w-[min(56rem,94vw)] max-w-none flex-col gap-4 overflow-hidden p-6 sm:max-w-none"
+        >
         <DialogHeader className="shrink-0 space-y-0 text-left">
           <DialogTitle>{t('dlgAddPurchase')}</DialogTitle>
         </DialogHeader>
@@ -646,7 +876,12 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
           </div>
 
           <div className="flex shrink-0 justify-end gap-2 border-t border-border pt-4">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={tourCreateMode && purchaseTourActive}
+              onClick={() => onOpenChange(false)}
+            >
               {tc('cancel')}
             </Button>
             <div className="relative" data-unadded-hint-root>
@@ -658,7 +893,12 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
                   {t('dlgUnaddedHint')}
                 </div>
               ) : null}
-              <Button type="submit" disabled={isLoading} className="bg-brand-primary hover:bg-brand-primary-hover">
+              <Button
+                type="submit"
+                data-help-tour={tourCreateMode ? 'purchase.tour-create.submit' : undefined}
+                disabled={isLoading}
+                className="bg-brand-primary hover:bg-brand-primary-hover"
+              >
                 {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {t('dlgCreate')}
               </Button>
@@ -668,13 +908,33 @@ const AddPurchaseOrderDialog: React.FC<AddPurchaseOrderDialogProps> = ({
         </DialogContent>
       </Dialog>
       <ItemSelectorDialog
-        open={itemPickerOpen}
-        onOpenChange={setItemPickerOpen}
-        onSelect={handleItemSelect}
-        selectedItemId={itemId ? parseInt(itemId, 10) : undefined}
+        open={tourCreateMode ? tourOilPickerOpen : itemPickerOpen}
+        onOpenChange={(next) => {
+          if (tourCreateMode) setTourOilPickerOpen(next);
+          else setItemPickerOpen(next);
+        }}
+        onSelect={tourCreateMode ? handleTourCatalogItemSelect : handleItemSelect}
+        selectedItemId={
+          tourCreateMode ? undefined : itemId ? parseInt(itemId, 10) : undefined
+        }
         catalogOnly
         title={t('dlgSelectItem')}
-        description="Search catalog and pick a line item."
+        description={
+          tourCreateMode
+            ? 'Choose the lubricating oil line for this walkthrough.'
+            : 'Search catalog and pick a line item.'
+        }
+        allowedItemIds={
+          tourCreateMode && line2ItemId != null ? [line2ItemId] : undefined
+        }
+        autoHighlightItemId={tourCreateMode ? line2ItemId ?? undefined : undefined}
+        tourHighlightDataAttr={
+          tourCreateMode && line2ItemId != null
+            ? { itemId: line2ItemId, value: 'purchase.tour-create.oil-row' }
+            : undefined
+        }
+        shellDataHelpTour={tourCreateMode ? 'purchase.tour-create.item-picker' : undefined}
+        initialCatalogSearch={tourCreateMode ? PURCHASE_TOUR_CREATE_LINE2.name : undefined}
       />
       <AddItemDialog
         open={isCreateItemOpen}

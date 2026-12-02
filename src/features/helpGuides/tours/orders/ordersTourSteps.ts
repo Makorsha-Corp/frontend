@@ -1,23 +1,41 @@
 import type { DriveStep } from 'driver.js';
-import { HELP_GUIDE_OPEN_SAMPLE, HELP_GUIDE_PO_TOUR_ACTION } from '@/features/helpGuides/helpGuideDriverNext';
+import {
+  HELP_GUIDE_OPEN_CREATE_PO,
+  HELP_GUIDE_OPEN_CREATE_TRANSFER,
+  HELP_GUIDE_OPEN_CREATE_EXPENSE,
+  HELP_GUIDE_OPEN_MANAGE_EXPENSE_TEMPLATES,
+  HELP_GUIDE_OPEN_CREATE_EXPENSE_TEMPLATE,
+  HELP_GUIDE_TOUR_EXPENSE_CREATE_MODE_TEMPLATE,
+  HELP_GUIDE_TOUR_EXPENSE_CREATE_SELECT_TEMPLATE,
+  HELP_GUIDE_TOUR_EXPENSE_TEMPLATE_LINE_AUTOFILL,
+  HELP_GUIDE_EXPENSE_TEMPLATE_FAKE_CREATE,
+  HELP_GUIDE_EXPENSE_CREATE_FAKE_CREATE,
+  HELP_GUIDE_TRANSFER_CREATE_FAKE_CREATE,
+  HELP_GUIDE_OPEN_WORK_FOOTER,
+  HELP_GUIDE_OPEN_MANAGE_WORK_RECURRINGS,
+  HELP_GUIDE_CLOSE_MANAGE_WORK_RECURRINGS,
+  HELP_GUIDE_WAIT_AFTER_CLOSE_ATTR,
+  HELP_GUIDE_OPEN_SAMPLE,
+  HELP_GUIDE_OPEN_TOUR_PO_ITEM_PICKER,
+  HELP_GUIDE_OPEN_TOUR_TRANSFER_ITEM_PICKER,
+  HELP_GUIDE_TOUR_PO_LINE_DRAFT_AUTOFILL,
+  HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL,
+  HELP_GUIDE_TOUR_TRANSFER_LINE_AUTOFILL,
+  HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL,
+  HELP_GUIDE_WORK_CREATE_FAKE_CREATE,
+  HELP_GUIDE_PO_TOUR_ACTION,
+  HELP_GUIDE_EO_TOUR_ACTION,
+  HELP_GUIDE_TR_TOUR_ACTION,
+  HELP_GUIDE_WO_TOUR_ACTION,
+} from '@/features/helpGuides/helpGuideDriverNext';
 import { HELP_GUIDE_SAMPLE_ROW_ATTR } from '@/features/helpGuides/helpGuideSession';
 import { helpTourVisibleElement } from '@/features/helpGuides/helpTourVisibleElement';
+import i18n from '@/i18n';
 
-const hubHeaderAddStep = (selector: string, title: string, description: string): DriveStep => ({
-  element: helpTourVisibleElement(selector),
-  popover: { title, description },
-});
-
-const openSampleRowStep = (): DriveStep => ({
-  element: `[data-help-tour="${HELP_GUIDE_SAMPLE_ROW_ATTR}"]`,
-  advanceOnClick: true,
-  data: { [HELP_GUIDE_OPEN_SAMPLE]: true },
-  popover: {
-    title: 'Open the sample order',
-    description:
-      'Click the Sample row. It is only on screen for this tour and resets when the guide ends.',
-  },
-});
+const poTourCopy = (key: string): string => i18n.t(`helpGuidePurchase.${key}`, { ns: 'orders' });
+const trTourCopy = (key: string): string => i18n.t(`helpGuideTransfer.${key}`, { ns: 'orders' });
+const eoTourCopy = (key: string): string => i18n.t(`helpGuideExpense.${key}`, { ns: 'orders' });
+const woTourCopy = (key: string): string => i18n.t(`helpGuideWork.${key}`, { ns: 'orders' });
 
 const waitForDetailStep = (detailSelector: string, title: string, description: string): DriveStep => ({
   element: detailSelector,
@@ -66,34 +84,74 @@ export const ordersOverviewSteps: DriveStep[] = [
   },
 ];
 
-export const purchaseOrderListSteps: DriveStep[] = [
-  hubHeaderAddStep(
-    '[data-help-tour="purchase.header-add"]',
-    'Create purchase order',
-    'Start a new PO from here.',
-  ),
+/** Guided fake create → opens tour sample detail (no new PO). */
+export const purchaseOrderCreateSteps: DriveStep[] = [
   {
-    element: '[data-help-tour="purchase.navigator"]',
+    element: helpTourVisibleElement('[data-help-tour="purchase.header-add"]'),
+    advanceOnClick: true,
+    data: { [HELP_GUIDE_OPEN_CREATE_PO]: true },
     popover: {
-      title: 'Order list',
-      description: 'Browse POs, paginate, and toggle completed orders.',
+      title: poTourCopy('createStep1Title'),
+      description: poTourCopy('createStep1Desc'),
     },
   },
   {
-    element: '[data-help-tour="purchase.overview"]',
+    element: '[data-help-tour="purchase.tour-create.select-item"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_OPEN_TOUR_PO_ITEM_PICKER]: true },
     popover: {
-      title: 'Overview',
-      description: 'KPIs and recent PO activity when no order is selected.',
+      title: poTourCopy('createStep2Title'),
+      description: poTourCopy('createStep2Desc'),
+    },
+  },
+  {
+    element: '[data-help-tour="purchase.tour-create.line-draft-qty"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_PO_LINE_DRAFT_AUTOFILL]: true },
+    popover: {
+      title: poTourCopy('createStep3QtyTitle'),
+      description: poTourCopy('createStep3QtyDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="purchase.tour-create.line-draft-price"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_PO_LINE_DRAFT_AUTOFILL]: true },
+    popover: {
+      title: poTourCopy('createStep3PriceTitle'),
+      description: poTourCopy('createStep3PriceDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="purchase.tour-create.line-draft-add"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_PO_LINE_DRAFT_AUTOFILL]: true },
+    popover: {
+      title: poTourCopy('createStep3AddTitle'),
+      description: poTourCopy('createStep3AddDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="purchase.tour-create.submit"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: poTourCopy('createStep4Title'),
+      description: poTourCopy('createStep4Desc'),
     },
   },
 ];
 
 export const purchaseOrderDetailSteps: DriveStep[] = [
-  openSampleRowStep(),
   waitForDetailStep(
     '[data-help-tour="purchase.detail"]',
-    'Purchase order detail',
-    'Follow the checklist at the top. On this sample you confirm items, approve, finalize, receive everything, then mark the order complete.',
+    poTourCopy('detailIntroTitle'),
+    poTourCopy('detailIntroDesc'),
   ),
   {
     element: '#po-confirm-items',
@@ -106,13 +164,17 @@ export const purchaseOrderDetailSteps: DriveStep[] = [
     },
   },
   {
-    element: '#po-approve-order-btn',
+    element: helpTourVisibleElement('#po-approve-order-btn'),
     advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
     data: { [HELP_GUIDE_PO_TOUR_ACTION]: 'approve' as const },
     popover: {
       title: 'Approve',
       description:
         'Click Approve on your approver chip so this order meets its approval requirement.',
+      side: 'bottom',
+      align: 'end',
     },
   },
   {
@@ -229,112 +291,528 @@ const mergeHubTourSteps = (listSteps: DriveStep[], detailSteps: DriveStep[]): Dr
 ];
 
 export const purchaseOrdersSteps = mergeHubTourSteps(
-  purchaseOrderListSteps,
+  purchaseOrderCreateSteps,
   purchaseOrderDetailSteps,
 );
 
-export const transferOrderListSteps: DriveStep[] = [
-  hubHeaderAddStep(
-    '[data-help-tour="transfer.header-add"]',
-    'Create transfer',
-    'Start a new internal transfer order.',
-  ),
+export const transferOrderCreateSteps: DriveStep[] = [
   {
-    element: '[data-help-tour="transfer.navigator"]',
-    popover: { title: 'Order list', description: 'Browse transfer orders and open one to view detail.' },
+    element: helpTourVisibleElement('[data-help-tour="transfer.header-add"]'),
+    advanceOnClick: true,
+    data: { [HELP_GUIDE_OPEN_CREATE_TRANSFER]: true },
+    popover: {
+      title: trTourCopy('createStep1Title'),
+      description: trTourCopy('createStep1Desc'),
+    },
   },
   {
-    element: '[data-help-tour="transfer.overview"]',
-    popover: { title: 'Overview', description: 'KPIs when no transfer is selected.' },
+    element: '[data-help-tour="transfer.tour-create.source-type"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL]: true },
+    popover: {
+      title: trTourCopy('createStep2SourceTypeTitle'),
+      description: trTourCopy('createStep2SourceTypeDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="transfer.tour-create.source"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL]: true },
+    popover: {
+      title: trTourCopy('createStep3SourceTitle'),
+      description: trTourCopy('createStep3SourceDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="transfer.tour-create.dest-type"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL]: true },
+    popover: {
+      title: trTourCopy('createStep4DestTypeTitle'),
+      description: trTourCopy('createStep4DestTypeDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="transfer.tour-create.destination"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL]: true },
+    popover: {
+      title: trTourCopy('createStep5DestTitle'),
+      description: trTourCopy('createStep5DestDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="transfer.tour-create.select-item"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_OPEN_TOUR_TRANSFER_ITEM_PICKER]: true },
+    popover: {
+      title: trTourCopy('createStep6ItemTitle'),
+      description: trTourCopy('createStep6ItemDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="transfer.tour-create.line-qty"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: trTourCopy('createStep7QtyTitle'),
+      description: trTourCopy('createStep7QtyDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="transfer.tour-create.line-add"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_TRANSFER_LINE_AUTOFILL]: true },
+    popover: {
+      title: trTourCopy('createStep8AddTitle'),
+      description: trTourCopy('createStep8AddDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="transfer.tour-create.submit"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TRANSFER_CREATE_FAKE_CREATE]: true },
+    popover: {
+      title: trTourCopy('createStep9Title'),
+      description: trTourCopy('createStep9Desc'),
+    },
   },
 ];
 
 export const transferOrderDetailSteps: DriveStep[] = [
-  openSampleRowStep(),
   waitForDetailStep(
     '[data-help-tour="transfer.detail"]',
-    'Transfer detail',
-    'Route, items, and progress for the selected transfer.',
+    trTourCopy('detailIntroTitle'),
+    trTourCopy('detailIntroDesc'),
   ),
   {
-    element: '#tr-section-route',
-    popover: { title: 'Route', description: 'Source and destination for this transfer.' },
+    element: helpTourVisibleElement('#to-approve-order-btn'),
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TR_TOUR_ACTION]: 'approve' as const },
+    popover: {
+      title: trTourCopy('detailApproveTitle'),
+      description: trTourCopy('detailApproveDesc'),
+      side: 'bottom',
+      align: 'end',
+    },
   },
   {
-    element: '#tr-section-items',
-    popover: { title: 'Line items', description: 'Items and quantities being moved.' },
+    element: '#tr-mark-complete-btn',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TR_TOUR_ACTION]: 'mark_complete' as const },
+    popover: {
+      title: trTourCopy('detailMarkCompleteTitle'),
+      description: trTourCopy('detailMarkCompleteDesc'),
+    },
+  },
+  {
+    element: '#order-discussion',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: trTourCopy('detailDiscussionTitle'),
+      description: trTourCopy('detailDiscussionDesc'),
+    },
   },
 ];
 
-export const expenseOrderListSteps: DriveStep[] = [
-  hubHeaderAddStep(
-    '[data-help-tour="expense.header-add"]',
-    'Create expense',
-    'Start a new expense order.',
-  ),
+export const expenseOrderCreateSteps: DriveStep[] = [
   {
-    element: '[data-help-tour="expense.navigator"]',
-    popover: { title: 'Order list', description: 'Browse expense orders.' },
+    element: helpTourVisibleElement('[data-help-tour="expense.manage-templates"]'),
+    advanceOnClick: true,
+    data: { [HELP_GUIDE_OPEN_MANAGE_EXPENSE_TEMPLATES]: true },
+    popover: {
+      title: eoTourCopy('templatesTitle'),
+      description: eoTourCopy('templatesDesc'),
+    },
   },
   {
-    element: '[data-help-tour="expense.overview"]',
-    popover: { title: 'Overview', description: 'KPIs when no expense is selected.' },
+    element: '[data-help-tour="expense.tour-new-template"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_OPEN_CREATE_EXPENSE_TEMPLATE]: true },
+    popover: {
+      title: eoTourCopy('templatesNewTitle'),
+      description: eoTourCopy('templatesNewDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-template.lines-table"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: eoTourCopy('templatesFormLinesTitle'),
+      description: eoTourCopy('templatesFormLinesDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-template.line-desc"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_EXPENSE_TEMPLATE_LINE_AUTOFILL]: true },
+    popover: {
+      title: eoTourCopy('templatesFormWaterDescTitle'),
+      description: eoTourCopy('templatesFormWaterDescDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-template.line-qty-inc"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_EXPENSE_TEMPLATE_LINE_AUTOFILL]: true },
+    popover: {
+      title: eoTourCopy('templatesFormWaterQtyTitle'),
+      description: eoTourCopy('templatesFormWaterQtyDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-template.line-price"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_EXPENSE_TEMPLATE_LINE_AUTOFILL]: true },
+    popover: {
+      title: eoTourCopy('templatesFormWaterPriceTitle'),
+      description: eoTourCopy('templatesFormWaterPriceDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-template.line-add"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_EXPENSE_TEMPLATE_LINE_AUTOFILL]: true },
+    popover: {
+      title: eoTourCopy('templatesFormWaterAddTitle'),
+      description: eoTourCopy('templatesFormWaterAddDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-template.submit"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_EXPENSE_TEMPLATE_FAKE_CREATE]: true },
+    popover: {
+      title: eoTourCopy('templatesFormSaveTitle'),
+      description: eoTourCopy('templatesFormSaveDesc'),
+    },
+  },
+  {
+    element: helpTourVisibleElement('[data-help-tour="expense.header-add"]'),
+    advanceOnClick: true,
+    data: { [HELP_GUIDE_OPEN_CREATE_EXPENSE]: true },
+    popover: {
+      title: eoTourCopy('createStep1Title'),
+      description: eoTourCopy('createStep1Desc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-create.mode-template"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_EXPENSE_CREATE_MODE_TEMPLATE]: true },
+    popover: {
+      title: eoTourCopy('createStep2ModeTitle'),
+      description: eoTourCopy('createStep2ModeDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-create.template-select"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_EXPENSE_CREATE_SELECT_TEMPLATE]: true },
+    popover: {
+      title: eoTourCopy('createStep3TemplateTitle'),
+      description: eoTourCopy('createStep3TemplateDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-create.template-lines"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: eoTourCopy('createTemplateLinesTitle'),
+      description: eoTourCopy('createTemplateLinesDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="expense.tour-create.submit"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_EXPENSE_CREATE_FAKE_CREATE]: true },
+    popover: {
+      title: eoTourCopy('createStep4Title'),
+      description: eoTourCopy('createStep4Desc'),
+    },
   },
 ];
 
 export const expenseOrderDetailSteps: DriveStep[] = [
-  openSampleRowStep(),
   waitForDetailStep(
     '[data-help-tour="expense.detail"]',
-    'Expense detail',
-    'Details and line items for the selected expense order.',
+    eoTourCopy('detailIntroTitle'),
+    eoTourCopy('detailIntroDesc'),
   ),
   {
-    element: '#eo-section-details',
-    popover: { title: 'Order details', description: 'Dates, category, and notes.' },
+    element: '#eo-approve-order-btn',
+    advanceOnClick: true,
+    data: { [HELP_GUIDE_EO_TOUR_ACTION]: 'approve' as const },
+    popover: {
+      title: eoTourCopy('detailApproveTitle'),
+      description: eoTourCopy('detailApproveDesc'),
+      side: 'bottom',
+      align: 'end',
+    },
   },
   {
-    element: '#eo-section-items',
-    popover: { title: 'Expense lines', description: 'Individual expense rows and accounts.' },
+    element: '#eo-section-invoice',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: eoTourCopy('detailInvoiceTitle'),
+      description: eoTourCopy('detailInvoiceDesc'),
+    },
+  },
+  {
+    element: '#eo-mark-complete-btn',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_EO_TOUR_ACTION]: 'mark_complete' as const },
+    popover: {
+      title: eoTourCopy('detailMarkCompleteTitle'),
+      description: eoTourCopy('detailMarkCompleteDesc'),
+    },
+  },
+  {
+    element: '#eo-make-payment-btn',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_EO_TOUR_ACTION]: 'open_payment' as const },
+    popover: {
+      title: eoTourCopy('detailMakePaymentTitle'),
+      description: eoTourCopy('detailMakePaymentDesc'),
+    },
+  },
+  {
+    element: '#eo-confirm-payment-btn',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_EO_TOUR_ACTION]: 'confirm_payment' as const },
+    popover: {
+      title: eoTourCopy('detailConfirmPaymentTitle'),
+      description: eoTourCopy('detailConfirmPaymentDesc'),
+    },
+  },
+  {
+    element: '#order-discussion',
+    popover: {
+      title: eoTourCopy('detailDiscussionTitle'),
+      description: eoTourCopy('detailDiscussionDesc'),
+    },
   },
 ];
 
-export const workOrderListSteps: DriveStep[] = [
+export const workOrderCreateSteps: DriveStep[] = [
   {
-    element: '[data-help-tour="work-orders.tab"]',
+    element: helpTourVisibleElement('[data-help-tour="work-orders.header-add"]'),
+    advanceOnClick: true,
+    data: { [HELP_GUIDE_OPEN_WORK_FOOTER]: true },
     popover: {
-      title: 'Work orders tab',
-      description: 'Work orders live under Machines alongside machine inventory.',
+      title: woTourCopy('createStep1Title'),
+      description: woTourCopy('createStep1Desc'),
     },
   },
-  hubHeaderAddStep(
-    '[data-help-tour="work-orders.header-add"]',
-    'Create work order',
-    'Schedule maintenance or machine work.',
-  ),
   {
-    element: '[data-help-tour="work-orders.list"]',
-    popover: { title: 'Work order list', description: 'Open a row to see detail.' },
+    element: '[data-help-tour="work-orders.tour-create.date"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL]: true },
+    popover: {
+      title: woTourCopy('createStep7DateTitle'),
+      description: woTourCopy('createStep7DateDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="work-orders.tour-create.recurring"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL]: true },
+    popover: {
+      title: woTourCopy('createStep8RecurringTitle'),
+      description: woTourCopy('createStep8RecurringDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="work-orders.tour-create.machine"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: woTourCopy('createStep3MachineTitle'),
+      description: woTourCopy('createStep3MachineDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="work-orders.tour-create.type"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL]: true },
+    popover: {
+      title: woTourCopy('createStep4TypeTitle'),
+      description: woTourCopy('createStep4TypeDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="work-orders.tour-create.workers"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_TOUR_WORK_CREATE_AUTOFILL]: true },
+    popover: {
+      title: woTourCopy('createStep5WorkersTitle'),
+      description: woTourCopy('createStep5WorkersDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="work-orders.tour-create.submit"]',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_WORK_CREATE_FAKE_CREATE]: true },
+    popover: {
+      title: woTourCopy('createStep9SubmitTitle'),
+      description: woTourCopy('createStep9SubmitDesc'),
+    },
+  },
+];
+
+export const workOrderPostCreateSteps: DriveStep[] = [
+  {
+    element: helpTourVisibleElement('[data-help-tour="work-orders.header-recurrings"]'),
+    advanceOnClick: true,
+    data: { [HELP_GUIDE_OPEN_MANAGE_WORK_RECURRINGS]: true },
+    popover: {
+      title: woTourCopy('recurringsHeaderTitle'),
+      description: woTourCopy('recurringsAfterCreateDesc'),
+    },
+  },
+  {
+    element: '[data-help-tour="work-orders.tour-recurrings.shell"]',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: {
+      [HELP_GUIDE_CLOSE_MANAGE_WORK_RECURRINGS]: true,
+      [HELP_GUIDE_WAIT_AFTER_CLOSE_ATTR]: HELP_GUIDE_SAMPLE_ROW_ATTR,
+    },
+    popover: {
+      title: woTourCopy('recurringsPanelTitle'),
+      description: woTourCopy('recurringsPanelAfterCreateDesc'),
+    },
+  },
+  {
+    element: helpTourVisibleElement(`[data-help-tour="${HELP_GUIDE_SAMPLE_ROW_ATTR}"]`),
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_OPEN_SAMPLE]: true },
+    popover: {
+      title: woTourCopy('openSampleFromListTitle'),
+      description: woTourCopy('openSampleFromListDesc'),
+    },
   },
 ];
 
 export const workOrderDetailSteps: DriveStep[] = [
-  openSampleRowStep(),
   waitForDetailStep(
     '[data-help-tour="work-orders.detail"]',
-    'Work order detail',
-    'Timing, machine, and status for the selected work order.',
+    woTourCopy('detailIntroTitle'),
+    woTourCopy('detailIntroDesc'),
   ),
+  {
+    element: helpTourVisibleElement('#wo-approve-order-btn'),
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_WO_TOUR_ACTION]: 'approve' as const },
+    popover: {
+      title: woTourCopy('detailApproveTitle'),
+      description: woTourCopy('detailApproveDesc'),
+      side: 'bottom',
+      align: 'end',
+    },
+  },
+  {
+    element: '#wo-start-work-btn',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_WO_TOUR_ACTION]: 'start_work' as const },
+    popover: {
+      title: woTourCopy('detailStartTitle'),
+      description: woTourCopy('detailStartDesc'),
+    },
+  },
+  {
+    element: '#wo-start-confirm-btn',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_WO_TOUR_ACTION]: 'confirm_start' as const },
+    popover: {
+      title: woTourCopy('detailConfirmStartTitle'),
+      description: woTourCopy('detailConfirmStartDesc'),
+    },
+  },
+  {
+    element: '#wo-mark-complete-btn',
+    advanceOnClick: true,
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    data: { [HELP_GUIDE_WO_TOUR_ACTION]: 'mark_complete' as const },
+    popover: {
+      title: woTourCopy('detailMarkCompleteTitle'),
+      description: woTourCopy('detailMarkCompleteDesc'),
+    },
+  },
+  {
+    element: '#order-discussion',
+    waitForElement: 120_000,
+    skipMissingElement: false,
+    popover: {
+      title: woTourCopy('detailDiscussionTitle'),
+      description: woTourCopy('detailDiscussionDesc'),
+    },
+  },
 ];
 
 export const transferOrdersSteps = mergeHubTourSteps(
-  transferOrderListSteps,
+  transferOrderCreateSteps,
   transferOrderDetailSteps,
 );
 
 export const expenseOrdersSteps = mergeHubTourSteps(
-  expenseOrderListSteps,
+  expenseOrderCreateSteps,
   expenseOrderDetailSteps,
 );
 
-export const workOrdersSteps = mergeHubTourSteps(workOrderListSteps, workOrderDetailSteps);
+export const workOrdersSteps = [
+  ...workOrderCreateSteps,
+  ...workOrderPostCreateSteps,
+  ...workOrderDetailSteps,
+];

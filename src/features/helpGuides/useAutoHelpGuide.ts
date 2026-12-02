@@ -5,8 +5,8 @@ import { useMarkHelpGuideSeenMutation } from '@/features/auth/authApi';
 import type { HelpGuideTourId } from '@/features/helpGuides/helpGuideTourIds';
 import { hasSeenHelpGuide } from '@/features/helpGuides/helpGuidesSeen';
 import { destroyActiveHelpGuideTour } from '@/features/helpGuides/runHelpGuideTour';
-import { startOrdersHelpGuideTour } from '@/features/helpGuides/tours/orders/startOrdersHelpGuideTour';
-import { getOrdersHelpGuideTour } from '@/features/helpGuides/tours/orders/ordersTourRegistry';
+import { getHelpGuideTour } from '@/features/helpGuides/helpGuideTourRegistry';
+import { startHelpGuideTour } from '@/features/helpGuides/tours/startHelpGuideTour';
 
 let globalAutoHelpGuideRunning = false;
 
@@ -39,7 +39,7 @@ export function useAutoHelpGuide({ tourId, when, delayMs = 400 }: UseAutoHelpGui
 
   useEffect(() => {
     if (!when || !user || workspaceId == null) return;
-    if (!getOrdersHelpGuideTour(tourId)) return;
+    if (!getHelpGuideTour(tourId)) return;
     if (hasSeenHelpGuide(tourId, workspaceId, user)) return;
     if (startedRef.current || scheduledRef.current) return;
 
@@ -61,7 +61,7 @@ export function useAutoHelpGuide({ tourId, when, delayMs = 400 }: UseAutoHelpGui
       });
 
       try {
-        await startOrdersHelpGuideTour(tourId, navigate, getLocation, {
+        await startHelpGuideTour(tourId, navigate, getLocation, {
           onDestroyed: () => {
             globalAutoHelpGuideRunning = false;
             void markSeen({ tour_id: tourId });

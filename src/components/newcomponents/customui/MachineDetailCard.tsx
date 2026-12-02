@@ -48,7 +48,10 @@ const MachineDetailCard: React.FC<MachineDetailCardProps> = ({
 
   return (
     <TooltipProvider delayDuration={300}>
-      <Card className={cn('flex flex-col min-h-0 min-w-0 overflow-hidden border-border shadow-sm @container', className)}>
+      <Card
+        className={cn('flex flex-col min-h-0 min-w-0 overflow-hidden border-border shadow-sm @container', className)}
+        data-help-tour="machines.detail"
+      >
         <div className={cn('h-2 shrink-0 rounded-t-lg', machineListTopBarClass[visualKind])} aria-hidden />
 
         <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-x-contain">

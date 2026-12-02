@@ -31,6 +31,7 @@ export interface ExpenseOrderNavigatorPanelProps {
   formatDate: (d: string | null | undefined) => string;
   className?: string;
   showSample?: boolean;
+  showTourSampleRow?: boolean;
   hideRealOrders?: boolean;
   sampleSelected?: boolean;
   onSelectSample?: () => void;
@@ -57,6 +58,7 @@ const ExpenseOrderNavigatorPanel: React.FC<ExpenseOrderNavigatorPanelProps> = ({
   formatDate,
   className,
   showSample = false,
+  showTourSampleRow = false,
   hideRealOrders = false,
   sampleSelected = false,
   onSelectSample,
@@ -88,10 +90,10 @@ const ExpenseOrderNavigatorPanel: React.FC<ExpenseOrderNavigatorPanelProps> = ({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {showSample && onSelectSample ? (
+        {showSample && showTourSampleRow && onSelectSample ? (
           <TourSampleListRow
             title="Sample expense"
-            subtitle="Preview only — not saved"
+            subtitle="Tour only — resets when the guide ends"
             selected={sampleSelected}
             onSelect={onSelectSample}
           />

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -26,6 +26,14 @@ import MachineDialogItemsBlock, {
 import { useLineItemAddButtonHighlight } from '@/components/newcomponents/customui/orders/useLineItemAddButtonHighlight';
 import { appToast } from '@/lib/appToast';
 import { Loader2 } from 'lucide-react';
+import { MACHINE_TOUR_MACHINE_NAME } from '@/features/helpGuides/machineTourCreateSeed';
+import type { MachineTourItemDraftLine } from '@/features/helpGuides/machineTourSnapshotModel';
+import {
+  HELP_GUIDE_MACHINE_CREATE_DONE_EVENT,
+  HELP_GUIDE_MACHINE_CREATE_SUBMIT_EVENT,
+  HELP_GUIDE_MACHINE_TOUR_AUTOFILL_EVENT,
+  HELP_GUIDE_MACHINE_TOUR_SECTION_AUTOFILL_EVENT,
+} from '@/features/helpGuides/helpGuideSession';
 
 interface AddMachineDialogProps {
   open: boolean;
@@ -33,6 +41,9 @@ interface AddMachineDialogProps {
   factoryId?: number;
   sectionId?: number;
   onSuccess?: () => void;
+  tourCreateMode?: boolean;
+  onTourFakeSaved?: (lines: MachineTourItemDraftLine[]) => void;
+  tourSectionId?: number | null;
 }
 
 const resetForm = () => ({
@@ -49,6 +60,9 @@ const AddMachineDialog: React.FC<AddMachineDialogProps> = ({
   factoryId,
   sectionId,
   onSuccess,
+  tourCreateMode = false,
+  onTourFakeSaved,
+  tourSectionId,
 }) => {
   const { t } = useTranslation('machines');
   const { t: tCommon } = useTranslation('common');
@@ -95,6 +109,42 @@ const AddMachineDialog: React.FC<AddMachineDialogProps> = ({
 
   const isBusy = isCreatingMachine || isSavingItems;
 
+  const runTourFakeSave = useCallback(() => {
+    const tourLines =
+      itemsBlockRef.current?.getTourSubmitLines() ??
+      lines.map((line) => ({
+        item_id: line.item_id,
+        qty: line.qty,
+        req_qty: line.req_qty,
+        defective_qty: line.defective_qty,
+      }));
+    onTourFakeSaved?.(tourLines);
+    appToast.success('Machine created successfully');
+    onOpenChange(false);
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_MACHINE_CREATE_DONE_EVENT));
+  }, [lines, onOpenChange, onTourFakeSaved]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !open) return;
+    const onNameAutofill = () => {
+      setName(MACHINE_TOUR_MACHINE_NAME);
+    };
+    const onSectionAutofill = () => {
+      if (selectedFactoryId && tourSectionId != null) {
+        setSelectedSectionId(tourSectionId);
+      }
+    };
+    const onSubmit = () => runTourFakeSave();
+    window.addEventListener(HELP_GUIDE_MACHINE_TOUR_AUTOFILL_EVENT, onNameAutofill);
+    window.addEventListener(HELP_GUIDE_MACHINE_TOUR_SECTION_AUTOFILL_EVENT, onSectionAutofill);
+    window.addEventListener(HELP_GUIDE_MACHINE_CREATE_SUBMIT_EVENT, onSubmit);
+    return () => {
+      window.removeEventListener(HELP_GUIDE_MACHINE_TOUR_AUTOFILL_EVENT, onNameAutofill);
+      window.removeEventListener(HELP_GUIDE_MACHINE_TOUR_SECTION_AUTOFILL_EVENT, onSectionAutofill);
+      window.removeEventListener(HELP_GUIDE_MACHINE_CREATE_SUBMIT_EVENT, onSubmit);
+    };
+  }, [tourCreateMode, open, selectedFactoryId, tourSectionId, runTourFakeSave]);
+
   useEffect(() => {
     if (!unaddedHintOpen) return;
     const dismiss = (e: PointerEvent) => {
@@ -121,6 +171,11 @@ const AddMachineDialog: React.FC<AddMachineDialogProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (tourCreateMode) {
+      runTourFakeSave();
+      return;
+    }
 
     if (!name.trim()) {
       appToast.error('Machine name is required');
@@ -237,7 +292,11 @@ const AddMachineDialog: React.FC<AddMachineDialogProps> = ({
           }}
           disabled={!selectedFactoryId || sectionsLoading}
         >
-          <SelectTrigger id="machine-section" className="bg-background">
+          <SelectTrigger
+            id="machine-section"
+            className="bg-background"
+            data-help-tour={tourCreateMode ? 'machines.tour-create.section' : undefined}
+          >
             <SelectValue
               placeholder={
                 !selectedFactoryId
@@ -269,6 +328,7 @@ const AddMachineDialog: React.FC<AddMachineDialogProps> = ({
           onChange={(e) => setName(e.target.value)}
           placeholder={t('placeholderMachineName')}
           className="bg-background"
+          data-help-tour={tourCreateMode ? 'machines.tour-create.name' : undefined}
         />
       </div>
 
@@ -335,6 +395,7 @@ const AddMachineDialog: React.FC<AddMachineDialogProps> = ({
                 hint={t('dialogItemsHintOptional')}
                 addButtonHighlighted={addButtonHighlighted}
                 onAddButtonHighlightDismiss={dismissAddButtonHighlight}
+                tourCreateMode={tourCreateMode}
               />
             </div>
           </div>
@@ -355,7 +416,8 @@ const AddMachineDialog: React.FC<AddMachineDialogProps> = ({
               <Button
                 type="submit"
                 className="bg-brand-primary hover:bg-brand-primary-hover"
-                disabled={isBusy || !name.trim() || !selectedFactoryId}
+                disabled={tourCreateMode ? false : isBusy || !name.trim() || !selectedFactoryId}
+                data-help-tour={tourCreateMode ? 'machines.tour-create.submit' : undefined}
               >
                 {isBusy ? (
                   <>

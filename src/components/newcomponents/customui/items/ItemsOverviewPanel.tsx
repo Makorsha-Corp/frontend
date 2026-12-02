@@ -28,6 +28,8 @@ interface ItemsOverviewPanelProps {
   onDelete: (item: Item) => void;
   emptyAction?: React.ReactNode;
   paginationFooter?: React.ReactNode;
+  getRowDomProps?: (item: Item) => React.HTMLAttributes<HTMLTableRowElement>;
+  tourHighlightItemId?: number;
 }
 
 const ItemsOverviewPanel: React.FC<ItemsOverviewPanelProps> = ({
@@ -40,6 +42,8 @@ const ItemsOverviewPanel: React.FC<ItemsOverviewPanelProps> = ({
   onDelete,
   emptyAction,
   paginationFooter,
+  getRowDomProps,
+  tourHighlightItemId,
 }) => {
   const { t, i18n } = useTranslation(['items', 'misc']);
   const language = i18n.language as UiLanguage;
@@ -193,7 +197,14 @@ const ItemsOverviewPanel: React.FC<ItemsOverviewPanelProps> = ({
             <>
               <div className="space-y-2 p-3 lg:hidden">
                 {items.map((item) => (
-                  <ItemCatalogCard key={item.id} item={item} onView={onView} />
+                  <div
+                    key={item.id}
+                    {...(tourHighlightItemId === item.id
+                      ? { 'data-help-tour': 'tour.sample-row' as const }
+                      : {})}
+                  >
+                    <ItemCatalogCard item={item} onView={onView} />
+                  </div>
                 ))}
               </div>
               <div className="hidden lg:block">
@@ -204,6 +215,7 @@ const ItemsOverviewPanel: React.FC<ItemsOverviewPanelProps> = ({
                   columns={itemColumns}
                   rows={items}
                   onRowClick={onView}
+                  getRowDomProps={getRowDomProps}
                   className="border-0 shadow-none"
                   cardClassName="border-0 shadow-none"
                 />

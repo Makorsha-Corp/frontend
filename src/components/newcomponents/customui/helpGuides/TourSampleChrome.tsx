@@ -21,15 +21,18 @@ export const TourSampleListRow: React.FC<TourSampleListRowProps> = ({
     data-help-tour={HELP_GUIDE_SAMPLE_ROW_ATTR}
     onClick={onSelect}
     className={cn(
-      'flex w-full flex-col items-start gap-1 border-b border-dashed border-brand-primary/40 bg-brand-primary/5 px-4 py-3 text-left',
+      'flex w-full flex-col items-start gap-1 border-b border-dashed border-brand-primary/40 bg-brand-primary/5 px-4 py-2.5 text-left',
       selected && 'border-l-2 border-l-brand-primary bg-brand-primary/10',
     )}
   >
-    <span className="flex items-center gap-2">
-      <Badge variant="secondary" className="text-[10px] font-medium uppercase tracking-wide">
+    <span className="flex w-full min-w-0 items-center gap-1.5">
+      <Badge
+        variant="secondary"
+        className="h-auto shrink-0 px-1.5 py-0 text-[10px] font-medium uppercase leading-tight tracking-wide"
+      >
         Sample
       </Badge>
-      <span className="text-sm font-medium text-card-foreground">{title}</span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium text-card-foreground">{title}</span>
     </span>
     <span className="text-xs text-muted-foreground">{subtitle}</span>
   </button>

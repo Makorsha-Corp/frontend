@@ -35,5 +35,31 @@
   "editAccount": "সম্পাদনা",
   "deactivateAccount": "নিষ্ক্রিয়",
   "sectionPayable": "প্রদেয়",
-  "sectionReceivable": "প্রাপ্য"
+  "sectionReceivable": "প্রাপ্য",
+  "helpGuideAccounts": {
+    "sectionsTitle": "Payable vs receivable",
+    "sectionsDesc": "Overview lists everyone; Payable and Receivable focus on open balances.",
+    "addAccountTitle": "Add a supplier",
+    "addAccountDesc": "Suppliers are who you buy from. Open Add account to register one before payables and invoices.",
+    "createNameTitle": "Account name",
+    "createNameDesc": "Use a name people will recognize in search and on purchase orders.",
+    "createTagsTitle": "Supplier tag",
+    "createTagsDesc": "Tag the account as Supplier so payables, invoices, and the hub filters stay aligned.",
+    "createSubmitTitle": "Save account",
+    "createSubmitDesc": "Saving adds the account to the hub. You can attach purchase orders and payables from here.",
+    "openSampleHubTitle": "Open the account",
+    "openSampleHubDesc": "Open the row to work in the account workspace: invoices on the left, selected invoice on the right.",
+    "invoiceToolbarTitle": "Invoice filters",
+    "invoiceToolbarDesc": "Narrow the invoice list by type, payment status, and dates. Toolbar KPIs follow what is listed.",
+    "invoiceNavTitle": "Select an invoice",
+    "invoiceNavDesc": "Pick the payable you need. Draft invoices must be confirmed before payments.",
+    "confirmInvoiceTitle": "Confirm the draft invoice",
+    "confirmInvoiceDesc": "While a payable is draft, line items and amounts can still change. Confirm locks it and enables payment recording.",
+    "makePaymentTitle": "Record payment",
+    "makePaymentDesc": "After confirmation, open Make Payment to record money sent to this supplier.",
+    "confirmPaymentTitle": "Submit payment",
+    "confirmPaymentDesc": "Save the payment amount and date. Outstanding balance and paid KPIs update immediately.",
+    "paymentsTitle": "Payments history",
+    "paymentsDesc": "Every recorded payment shows here with amount, date, and method for audit."
+  }
 }

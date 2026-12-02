@@ -25,6 +25,7 @@ import {
   WORK_ORDER_DIRECT_COMPLETE_TOOLTIP,
 } from '@/components/newcomponents/customui/orders/workOrderCompleteCopy';
 import { isWorkOrderPreStart } from '@/pages/newpages/orders/workOrderConstants';
+import { isWorkTourSnapshotOrderId } from '@/features/helpGuides/workTourSnapshotModel';
 import { canCompleteWorkOrderAsPlanned } from '@/pages/newpages/orders/workOrderPlannedClose';
 import { SHEET_ACTION_BTN } from './workOrderSheetTypography';
 
@@ -81,6 +82,10 @@ const SheetWorkOrderRowActions: React.FC<SheetWorkOrderRowActionsProps> = ({
   const showCompleteAsPlanned = canCompleteWorkOrderAsPlanned(status, plannedDate, approvalMet);
   const startEnabled = approvalMet;
   const isBusy = isApproving || isUnapproving || isStarting || isCompleting || isCompletingAsPlanned;
+
+  if (isWorkTourSnapshotOrderId(workOrderId)) {
+    return null;
+  }
 
   const stop = (e: React.MouseEvent) => e.stopPropagation();
 

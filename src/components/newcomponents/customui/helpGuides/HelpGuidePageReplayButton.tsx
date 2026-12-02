@@ -21,7 +21,7 @@ export interface HelpGuidePageReplayButtonProps {
   showDetailTour?: boolean;
 }
 
-/** DEV-only: clear seen state for this page and replay the matching tour. */
+/** DEV-only: clear seen state and replay tour. */
 const HelpGuidePageReplayButton: React.FC<HelpGuidePageReplayButtonProps> = ({
   tourId: tourIdProp,
   compact = false,
@@ -50,7 +50,7 @@ const HelpGuidePageReplayButton: React.FC<HelpGuidePageReplayButtonProps> = ({
     ...(listTourId && detailTourId && !legacyPair ? [listTourId, detailTourId] : []),
   ].filter((id, index, arr) => arr.indexOf(id) === index);
 
-  const handleReplay = async () => {
+  const handleStartTour = async () => {
     setBusy(true);
     try {
       await unmarkSeen({ tour_ids: tourIdsToClear }).unwrap();
@@ -76,7 +76,7 @@ const HelpGuidePageReplayButton: React.FC<HelpGuidePageReplayButtonProps> = ({
       size={compact ? 'icon' : 'sm'}
       className={compact ? `${appShellHeaderControlClass} h-9 w-9 shrink-0` : appShellHeaderControlClass}
       disabled={busy}
-      onClick={() => void handleReplay()}
+      onClick={() => void handleStartTour()}
       title="Replay page help tour (dev)"
       aria-label="Replay page help tour"
     >

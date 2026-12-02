@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import {
   Check,
+  CreditCard,
   ExternalLink,
   FileText,
   History,
@@ -13,6 +14,7 @@ import {
   RefreshCw,
   XCircle,
 } from 'lucide-react';
+import TourRecordPaymentDialog from '@/components/newcomponents/customui/helpGuides/TourRecordPaymentDialog';
 import AccountInvoiceOverviewPanel from '@/components/newcomponents/customui/accounts/AccountInvoiceOverviewPanel';
 import InvoiceLockedBadge from '@/components/newcomponents/customui/accounts/InvoiceLockedBadge';
 import BlockedActionButton from '@/components/newcomponents/customui/BlockedActionButton';
@@ -23,6 +25,7 @@ import { canVoidPoInvoice } from './purchaseOrderMilestones';
 import PoVoidedInvoicesDialog from './PoVoidedInvoicesDialog';
 import { getVoidedInvoicesFromPoEvents } from './poVoidedInvoiceUtils';
 import InvoiceSummaryBadge from '@/components/newcomponents/customui/accounts/InvoiceSummaryBadge';
+import { formatInvLabel } from '@/components/newcomponents/customui/accounts/invoiceDisplayUtils';
 
 export interface PoLinkedInvoiceCardProps {
   invoiceId: number | null;
@@ -50,6 +53,11 @@ export interface PoLinkedInvoiceCardProps {
   highlightedTarget?: PoSectionConfirmKey | 'approvals' | 'approve' | 'finalize' | 'receiving' | null;
   onHighlightDismiss?: () => void;
   onFinalizeBlocked?: () => void;
+  /** Tour practice payment — never posts to API (see tourRecordPayment.ts). */
+  tourRecordPaymentMode?: boolean;
+  onTourPaymentConfirm?: () => void;
+  disableAccountNavigation?: boolean;
+  disableOpenFullView?: boolean;
 }
 
 const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
@@ -76,8 +84,13 @@ const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
   highlightedTarget = null,
   onHighlightDismiss,
   onFinalizeBlocked,
+  tourRecordPaymentMode = false,
+  onTourPaymentConfirm,
+  disableAccountNavigation = false,
+  disableOpenFullView = false,
 }) => {
   const [voidedDialogOpen, setVoidedDialogOpen] = useState(false);
+  const [tourPaymentOpen, setTourPaymentOpen] = useState(false);
   const voidedInvoices = useMemo(() => getVoidedInvoicesFromPoEvents(events), [events]);
   const hasDraft =
     invoiceId != null &&
@@ -91,9 +104,19 @@ const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
   const accountId = accountIdProp ?? invoice?.account_id ?? null;
 
   const handleViewInAccounts = () => {
-    if (!accountId || invoiceId == null) return;
+    if (disableAccountNavigation || !accountId || invoiceId == null || invoiceId < 0) return;
     navigate(`/accounts/${accountId}?invoiceId=${invoiceId}`);
   };
+
+  const canTourPay =
+    tourRecordPaymentMode &&
+    invoice &&
+    isFinalized &&
+    invoice.invoice_status !== 'voided' &&
+    invoice.allow_payments &&
+    invoice.payment_status !== 'paid';
+
+  const openTourPayment = useCallback(() => setTourPaymentOpen(true), []);
 
   const voidedInvoicesButton =
     voidedInvoices.length > 0 ? (
@@ -132,11 +155,17 @@ const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
             <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span className="truncate">Linked Invoice</span>
             {invoiceId != null ? (
-              <InvoiceSummaryBadge
-                invoiceId={invoiceId}
-                invoice={invoice}
-                onClick={onOpenFullView}
-              />
+              disableOpenFullView ? (
+                <Badge variant="outline" className="shrink-0 font-normal">
+                  {invoice ? formatInvLabel(invoice) : `Inv #${invoiceId}`}
+                </Badge>
+              ) : (
+                <InvoiceSummaryBadge
+                  invoiceId={invoiceId}
+                  invoice={invoice}
+                  onClick={onOpenFullView}
+                />
+              )
             ) : null}
           </CardTitle>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
@@ -192,6 +221,7 @@ const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
                 showOrderSummary={false}
                 dueDateReadOnly={isFinalized}
                 showEventLog={false}
+                paymentsReadOnly={tourRecordPaymentMode}
               />
             </div>
 
@@ -204,6 +234,7 @@ const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
                     size="sm"
                     className="shrink-0"
                     onClick={onOpenFullView}
+                    disabled={disableOpenFullView}
                   >
                     Open full view
                   </Button>
@@ -239,13 +270,19 @@ const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
             {isFinalized &&
               invoiceActionsBar(
                 <>
+                  {canTourPay ? (
+                    <Button type="button" size="sm" className="shrink-0" onClick={openTourPayment}>
+                      <CreditCard className="h-3.5 w-3.5 mr-1.5" />
+                      Make Payment
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     className="shrink-0"
                     onClick={handleViewInAccounts}
-                    disabled={!accountId || invoiceId == null}
+                    disabled={!accountId || invoiceId == null || disableAccountNavigation}
                   >
                     <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
                     View on Account
@@ -287,6 +324,17 @@ const PoLinkedInvoiceCard: React.FC<PoLinkedInvoiceCardProps> = ({
         accountId={accountId}
         poNumber={poNumber}
       />
+      {tourRecordPaymentMode && invoice && canTourPay ? (
+        <TourRecordPaymentDialog
+          open={tourPaymentOpen}
+          onOpenChange={setTourPaymentOpen}
+          invoice={invoice}
+          onConfirm={() => {
+            onTourPaymentConfirm?.();
+            setTourPaymentOpen(false);
+          }}
+        />
+      ) : null}
     </Card>
   );
 };

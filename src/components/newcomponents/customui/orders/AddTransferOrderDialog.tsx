@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Dialog,
@@ -29,6 +29,8 @@ import { appToast } from '@/lib/appToast';
 import { API_LIMITS } from '@/constants/apiLimits';
 import MachineSelectorDialog from '@/components/newcomponents/customui/MachineSelectorDialog';
 import { MachineSelectSummaryButton } from '@/components/newcomponents/customui/MachineSelectSummaryButton';
+import ItemSelectorDialog, { type ItemSelection } from '@/components/newcomponents/customui/ItemSelectorDialog';
+import { ItemSelectSummaryButton } from '@/components/newcomponents/customui/ItemSelectSummaryButton';
 import { isSameTransferLocation } from '@/components/newcomponents/customui/orders/transferOrderRouteHelpers';
 import { useAutoSelectGlobalFactory, useGlobalFactory } from '@/hooks/useGlobalFactoryContext';
 import type { TransferOrder } from '@/types/transferOrder';
@@ -37,12 +39,45 @@ import {
   handleUnaddedItemDraftOnSubmit,
   useLineItemAddButtonHighlight,
 } from '@/components/newcomponents/customui/orders/useLineItemAddButtonHighlight';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
+import {
+  HELP_GUIDE_OPEN_SAMPLE_EVENT,
+  HELP_GUIDE_TRANSFER_CREATE_DONE_EVENT,
+  HELP_GUIDE_TRANSFER_ORDER_SUBMIT_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_DEST_READY_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_DEST_TYPE_READY_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_ITEM_READY_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_LINE_ADDED_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_LINE_AUTOFILL_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_QTY_AUTOFILL_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_QTY_READY_EVENT,
+  HELP_GUIDE_OPEN_TOUR_TRANSFER_ITEM_PICKER_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_SOURCE_READY_EVENT,
+  HELP_GUIDE_TOUR_TRANSFER_SOURCE_TYPE_READY_EVENT,
+  type TransferTourRouteAutofillPhase,
+  useHelpGuideTourActive,
+} from '@/features/helpGuides/helpGuideSession';
+import {
+  TRANSFER_TOUR_CREATE_ITEM_ID,
+  TRANSFER_TOUR_DEST_FACTORY_INDEX,
+  TRANSFER_TOUR_FAKE_ITEM_ID_BELT,
+  TRANSFER_TOUR_LINE,
+  TRANSFER_TOUR_SOURCE_FACTORY_INDEX,
+  buildTransferTourSnapshotStorageRows,
+  buildTransferTourSourceAvailableItems,
+  formatTransferSourceItemSummaryLabel,
+  type TransferTourCreateConfig,
+} from '@/features/helpGuides/transferTourCreateSeed';
+import { transferTourRouteLabels } from '@/features/helpGuides/tourStoryCatalog';
 
 const SOURCE_TYPES = [
   { value: 'storage', labelKey: 'dlgStorageFactory' },
   { value: 'machine', labelKey: 'dlgMachine' },
   { value: 'damaged', labelKey: 'dlgDamagedFactory' },
 ] as const;
+
+const TOUR_SUGGESTED_SELECT_OPTION_CLASS = 'tour-suggested-select-option';
 
 const DEST_TYPES = [
   { value: 'storage', labelKey: 'dlgStorageFactory' },
@@ -58,16 +93,20 @@ interface SourceAvailableItem {
   available_qty: number;
 }
 
+export type { TransferTourCreateConfig };
+
 interface AddTransferOrderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: (order: TransferOrder) => void;
+  tourCreateConfig?: TransferTourCreateConfig | null;
 }
 
 const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
   open,
   onOpenChange,
   onSuccess,
+  tourCreateConfig = null,
 }) => {
   const { t } = useTranslation('orders');
   const { t: tc } = useTranslation('common');
@@ -83,6 +122,9 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
   const [destMachineDisplayLine, setDestMachineDisplayLine] = useState('');
   const [sourceMachinePickerOpen, setSourceMachinePickerOpen] = useState(false);
   const [destMachinePickerOpen, setDestMachinePickerOpen] = useState(false);
+  const [itemPickerOpen, setItemPickerOpen] = useState(false);
+  const [itemPickerDisplayLabel, setItemPickerDisplayLabel] = useState<string | null>(null);
+  const [tourSelectOpen, setTourSelectOpen] = useState(false);
   const [addHintOpen, setAddHintOpen] = useState(false);
   const [unaddedHintOpen, setUnaddedHintOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
@@ -95,12 +137,26 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
   } = useLineItemAddButtonHighlight();
 
   const [createOrder, { isLoading }] = useCreateTransferOrderMutation();
+  const tourCreateMode = Boolean(tourCreateConfig && open);
+  const transferTourActive = useHelpGuideTourActive([HELP_GUIDE_TOUR_ID.transferOrders]);
+  const tourSelectDropdownClass = tourCreateMode ? 'z-[1000000002]' : undefined;
+  const tourSelectContentClassName = cn(
+    tourCreateMode && 'help-guide-tour-select-content',
+    tourSelectDropdownClass,
+  );
+  const tourSelectTriggerClass = tourCreateMode ? 'help-guide-tour-select' : undefined;
+  const onTourSelectOpenChange = useCallback((open: boolean) => {
+    if (!tourCreateMode) return;
+    setTourSelectOpen(open);
+  }, [tourCreateMode]);
+  const tourCreateResetRef = useRef(false);
+  const tourItemAdvanceEmittedRef = useRef(false);
   const globalFactory = useGlobalFactory();
   const { markFactoryEdited: markSourceFactoryEdited } = useAutoSelectGlobalFactory(
     open,
     setSourceId,
     undefined,
-    open && (sourceType === 'storage' || sourceType === 'damaged')
+    open && (sourceType === 'storage' || sourceType === 'damaged') && !tourCreateMode
   );
   const { markFactoryEdited: markDestFactoryEdited } = useAutoSelectGlobalFactory(
     open,
@@ -110,6 +166,18 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
   );
   const { data: factories = [] } = useGetFactoriesQuery({ skip: 0, limit: API_LIMITS.STRICT_100 }, { skip: !open });
   const { data: projects = [] } = useGetProjectsQuery({ skip: 0, limit: API_LIMITS.STRICT_100 }, { skip: !open });
+
+  const tourSourceFactories = useMemo(() => {
+    if (!tourCreateMode || !tourCreateConfig) return factories;
+    const ordered = [...factories].sort((a, b) => a.id - b.id);
+    const lastIdx = Math.max(TRANSFER_TOUR_SOURCE_FACTORY_INDEX, TRANSFER_TOUR_DEST_FACTORY_INDEX);
+    return ordered.slice(0, lastIdx + 1);
+  }, [factories, tourCreateMode, tourCreateConfig]);
+
+  const tourDestPickerFactoryIds = useMemo(() => {
+    if (!tourCreateMode || !tourCreateConfig) return undefined;
+    return tourSourceFactories.map((f) => f.id);
+  }, [tourCreateMode, tourCreateConfig, tourSourceFactories]);
 
   const sourceIdNum = parseInt(sourceId, 10);
   const hasValidSource = Boolean(sourceId) && !isNaN(sourceIdNum);
@@ -122,7 +190,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
       inventory_type: sourceInventoryType,
       factory_id: sourceIdNum,
     },
-    { skip: !open || !hasValidSource || sourceType === 'machine' }
+    { skip: !open || !hasValidSource || sourceType === 'machine' || tourCreateMode }
   );
 
   const { data: machineItemRows = [], isLoading: loadingMachineItems } = useGetMachineItemsQuery(
@@ -131,11 +199,15 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
       limit: API_LIMITS.FLEXIBLE_1000,
       machine_id: sourceIdNum,
     },
-    { skip: !open || !hasValidSource || sourceType !== 'machine' }
+    { skip: !open || !hasValidSource || sourceType !== 'machine' || tourCreateMode }
   );
 
   const sourceAvailableItems = useMemo((): SourceAvailableItem[] => {
     if (!hasValidSource) return [];
+
+    if (tourCreateMode && tourCreateConfig) {
+      return buildTransferTourSourceAvailableItems(tourCreateConfig.sourceFactoryId);
+    }
 
     if (sourceType === 'machine') {
       return machineItemRows
@@ -156,10 +228,17 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
         item_unit: row.item_unit ?? null,
         available_qty: row.qty,
       }));
-  }, [hasValidSource, sourceType, inventoryRows, machineItemRows]);
+  }, [hasValidSource, sourceType, inventoryRows, machineItemRows, tourCreateMode, tourCreateConfig]);
 
   const loadingSourceItems =
-    hasValidSource && (sourceType === 'machine' ? loadingMachineItems : loadingInventory);
+    tourCreateMode
+      ? false
+      : hasValidSource && (sourceType === 'machine' ? loadingMachineItems : loadingInventory);
+
+  const tourSnapshotStorageRows = useMemo(() => {
+    if (!tourCreateMode || !tourCreateConfig) return undefined;
+    return buildTransferTourSnapshotStorageRows(tourCreateConfig.sourceFactoryId);
+  }, [tourCreateMode, tourCreateConfig]);
 
   const getRemainingQty = (itemIdNum: number, excludeIdx?: number) => {
     const sourceItem = sourceAvailableItems.find((row) => row.item_id === itemIdNum);
@@ -184,12 +263,60 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
 
   const selectedItemRemainingQty = itemId ? getRemainingQty(parseInt(itemId, 10)) : undefined;
 
+  const selectedTransferItemLabel = useMemo(() => {
+    if (itemPickerDisplayLabel) return itemPickerDisplayLabel;
+    if (!itemId.trim()) return null;
+    const parsed = parseInt(itemId, 10);
+    if (Number.isNaN(parsed)) return null;
+    const row = sourceAvailableItems.find((r) => r.item_id === parsed);
+    if (!row) return null;
+    return formatTransferSourceItemSummaryLabel(row, t('dlgAvail'));
+  }, [itemId, itemPickerDisplayLabel, sourceAvailableItems, t]);
+
+  const itemPickerSelectableIds = useMemo(
+    () =>
+      selectableSourceItems
+        .filter((row) => !addedItemIds.has(row.item_id))
+        .map((row) => row.item_id),
+    [selectableSourceItems, addedItemIds],
+  );
+
+  const handleTransferItemSelect = useCallback(
+    (selection: ItemSelection) => {
+      if (addedItemIds.has(selection.itemId)) {
+        appToast.error('Item already added');
+        return;
+      }
+      const row = sourceAvailableItems.find((r) => r.item_id === selection.itemId);
+      setItemId(String(selection.itemId));
+      if (row) {
+        setItemPickerDisplayLabel(formatTransferSourceItemSummaryLabel(row, t('dlgAvail')));
+      } else if (selection.itemName) {
+        const unit = selection.itemUnit?.trim();
+        const availPart =
+          selection.availableQty != null
+            ? unit
+              ? `${selection.availableQty} ${t('dlgAvail')} ${unit}`
+              : `${selection.availableQty} ${t('dlgAvail')}`
+            : null;
+        setItemPickerDisplayLabel(
+          availPart ? `${selection.itemName} · ${availPart}` : selection.itemName,
+        );
+      }
+      setItemPickerOpen(false);
+    },
+    [addedItemIds, sourceAvailableItems, t],
+  );
+
   useEffect(() => {
     if (!open) return;
     setItemId('');
     setQty('');
+    setItemPickerDisplayLabel(null);
+    // Tour route changes source — keep pre-seeded belt line.
+    if (tourCreateMode) return;
     setItems([]);
-  }, [sourceType, sourceId, open]);
+  }, [sourceType, sourceId, open, tourCreateMode]);
 
   useEffect(() => {
     if (isSameTransferLocation(sourceType, sourceId, destType, destId)) {
@@ -202,6 +329,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
     if (itemId && !selectableSourceItems.some((row) => String(row.item_id) === itemId)) {
       setItemId('');
       setQty('');
+      setItemPickerDisplayLabel(null);
     }
   }, [itemId, selectableSourceItems]);
 
@@ -218,6 +346,8 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
     setDestMachineDisplayLine('');
     setSourceMachinePickerOpen(false);
     setDestMachinePickerOpen(false);
+    setItemPickerOpen(false);
+    setItemPickerDisplayLabel(null);
     setAddHintOpen(false);
     setUnaddedHintOpen(false);
     dismissAddButtonHighlight();
@@ -236,6 +366,116 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
   useEffect(() => {
     if (canAddLineItem) setAddHintOpen(false);
   }, [canAddLineItem]);
+
+  const tourLineItemId = useMemo(() => {
+    if (!tourCreateMode) return null;
+    return TRANSFER_TOUR_CREATE_ITEM_ID;
+  }, [tourCreateMode]);
+
+  const seedTourBeltLine = useCallback(() => {
+    setItems((prev) => {
+      if (prev.some((line) => line.item_id === TRANSFER_TOUR_FAKE_ITEM_ID_BELT)) return prev;
+      return [{ item_id: TRANSFER_TOUR_FAKE_ITEM_ID_BELT, quantity: 4 }, ...prev];
+    });
+  }, []);
+
+  const applyTourRoutePhase = useCallback(
+    (phase: TransferTourRouteAutofillPhase) => {
+      if (!tourCreateConfig) return;
+      switch (phase) {
+        case 'source-type':
+          setSourceType('storage');
+          window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_SOURCE_TYPE_READY_EVENT));
+          break;
+        case 'source':
+          setSourceId(String(tourCreateConfig.sourceFactoryId));
+          window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_SOURCE_READY_EVENT));
+          break;
+        case 'dest-type':
+          setDestType('machine');
+          window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_DEST_TYPE_READY_EVENT));
+          break;
+        case 'destination':
+          setDestId(String(tourCreateConfig.destMachineId));
+          setDestMachineDisplayLine(tourCreateConfig.destDisplayName);
+          seedTourBeltLine();
+          window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_DEST_READY_EVENT));
+          break;
+        default:
+          break;
+      }
+    },
+    [tourCreateConfig, seedTourBeltLine],
+  );
+
+  useEffect(() => {
+    if (!open || !tourCreateConfig) return;
+    if (tourCreateResetRef.current) return;
+    tourCreateResetRef.current = true;
+    setSourceType('machine');
+    setSourceId('');
+    setDestType('storage');
+    setDestId('');
+    setSourceMachineDisplayLine('');
+    setDestMachineDisplayLine('');
+    setDescription(tourCreateConfig?.orderDescription ?? '');
+    setItems([]);
+    setItemId('');
+    setQty('');
+    tourItemAdvanceEmittedRef.current = false;
+  }, [open, tourCreateConfig]);
+
+  useEffect(() => {
+    if (!open) {
+      tourCreateResetRef.current = false;
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const hide =
+      tourCreateMode &&
+      (sourceMachinePickerOpen || destMachinePickerOpen || itemPickerOpen || tourSelectOpen);
+    document.body.classList.toggle('help-guide-hide-driver-popover', hide);
+    return () => {
+      document.body.classList.remove('help-guide-hide-driver-popover');
+    };
+  }, [tourCreateMode, sourceMachinePickerOpen, destMachinePickerOpen, itemPickerOpen, tourSelectOpen]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !transferTourActive) return;
+    const onOpenPicker = () => setItemPickerOpen(true);
+    window.addEventListener(HELP_GUIDE_OPEN_TOUR_TRANSFER_ITEM_PICKER_EVENT, onOpenPicker);
+    return () => window.removeEventListener(HELP_GUIDE_OPEN_TOUR_TRANSFER_ITEM_PICKER_EVENT, onOpenPicker);
+  }, [tourCreateMode, transferTourActive]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !transferTourActive) return;
+    const onRouteAutofill = (event: Event) => {
+      const phase = (event as CustomEvent<{ phase: TransferTourRouteAutofillPhase }>).detail?.phase;
+      if (!phase) return;
+      applyTourRoutePhase(phase);
+    };
+    window.addEventListener(HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL_EVENT, onRouteAutofill);
+    return () => window.removeEventListener(HELP_GUIDE_TOUR_TRANSFER_ROUTE_AUTOFILL_EVENT, onRouteAutofill);
+  }, [tourCreateMode, transferTourActive, applyTourRoutePhase]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !transferTourActive) return;
+    const onQtyAutofill = () => {
+      setQty(String(TRANSFER_TOUR_LINE.quantity));
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_QTY_READY_EVENT));
+    };
+    window.addEventListener(HELP_GUIDE_TOUR_TRANSFER_QTY_AUTOFILL_EVENT, onQtyAutofill);
+    return () => window.removeEventListener(HELP_GUIDE_TOUR_TRANSFER_QTY_AUTOFILL_EVENT, onQtyAutofill);
+  }, [tourCreateMode, transferTourActive]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !transferTourActive || tourLineItemId == null) return;
+    if (tourItemAdvanceEmittedRef.current) return;
+    if (itemId !== String(tourLineItemId)) return;
+    tourItemAdvanceEmittedRef.current = true;
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_ITEM_READY_EVENT));
+  }, [itemId, tourCreateMode, transferTourActive, tourLineItemId]);
 
   useEffect(() => {
     if (!hasUnaddedItemDraft) {
@@ -291,7 +531,41 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
     setQty('');
     setAddHintOpen(false);
     dismissAddButtonHighlight();
+    if (tourCreateMode && transferTourActive) {
+      const tourQtyOk = q === TRANSFER_TOUR_LINE.quantity;
+      if (tourQtyOk && tourLineItemId != null && iid === tourLineItemId) {
+        window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_LINE_ADDED_EVENT));
+      }
+    }
   };
+
+  const addTourOilLineForGuide = useCallback(() => {
+    if (!tourCreateMode || !transferTourActive || tourLineItemId == null) return;
+    if (items.some((line) => line.item_id === tourLineItemId)) {
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_LINE_ADDED_EVENT));
+      return;
+    }
+    setItemId(String(tourLineItemId));
+    setQty(String(TRANSFER_TOUR_LINE.quantity));
+    const row = sourceAvailableItems.find((r) => r.item_id === tourLineItemId);
+    if (row) {
+      setItemPickerDisplayLabel(formatTransferSourceItemSummaryLabel(row, t('dlgAvail')));
+    }
+    setItems((prev) => [...prev, { item_id: tourLineItemId, quantity: TRANSFER_TOUR_LINE.quantity }]);
+    setItemId('');
+    setQty('');
+    window.dispatchEvent(new CustomEvent(HELP_GUIDE_TOUR_TRANSFER_LINE_ADDED_EVENT));
+  }, [tourCreateMode, transferTourActive, tourLineItemId, items, sourceAvailableItems, t]);
+
+  useEffect(() => {
+    if (!tourCreateMode || !transferTourActive) return;
+    const onLineAutofillAdd = () => {
+      addTourOilLineForGuide();
+    };
+    window.addEventListener(HELP_GUIDE_TOUR_TRANSFER_LINE_AUTOFILL_EVENT, onLineAutofillAdd);
+    return () =>
+      window.removeEventListener(HELP_GUIDE_TOUR_TRANSFER_LINE_AUTOFILL_EVENT, onLineAutofillAdd);
+  }, [tourCreateMode, transferTourActive, addTourOilLineForGuide]);
 
   const handleRemoveItem = (idx: number) => {
     const removed = items[idx];
@@ -316,7 +590,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (sourceMachinePickerOpen || destMachinePickerOpen) return;
+    if (sourceMachinePickerOpen || destMachinePickerOpen || itemPickerOpen) return;
 
     const sid = parseInt(sourceId, 10);
     const did = parseInt(destId, 10);
@@ -351,6 +625,15 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
       return;
     }
 
+    if (tourCreateConfig && transferTourActive) {
+      appToast.success(t('dlgTransferCreated'));
+      reset();
+      onOpenChange(false);
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_OPEN_SAMPLE_EVENT));
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_TRANSFER_CREATE_DONE_EVENT));
+      return;
+    }
+
     const orderData: CreateTransferOrder = {
       source_location_type: sourceType,
       source_location_id: sid,
@@ -363,7 +646,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
 
     try {
       const result = await createOrder(orderData).unwrap();
-      appToast.success('Transfer order created');
+      appToast.success(t('dlgTransferCreated'));
       reset();
       onSuccess(result);
       onOpenChange(false);
@@ -373,6 +656,16 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!tourCreateMode || !transferTourActive || !open) return;
+    const onTourSubmit = () => {
+      const fakeEvent = { preventDefault: () => undefined } as React.FormEvent;
+      void handleSubmit(fakeEvent);
+    };
+    window.addEventListener(HELP_GUIDE_TRANSFER_ORDER_SUBMIT_EVENT, onTourSubmit);
+    return () => window.removeEventListener(HELP_GUIDE_TRANSFER_ORDER_SUBMIT_EVENT, onTourSubmit);
+  }, [tourCreateMode, transferTourActive, open, handleSubmit]);
+
   const lineItemsBlock = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <div className="flex shrink-0 items-center gap-2 min-w-0">
@@ -381,35 +674,27 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
       </div>
 
       <div className="shrink-0 space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-        <Select
-          value={itemId}
-          onValueChange={setItemId}
-          disabled={!hasValidSource || loadingSourceItems || selectableSourceItems.length === 0}
-        >
-          <SelectTrigger className="w-full bg-background">
-            <SelectValue
-              placeholder={
-                !hasValidSource
-                  ? t('dlgSelectSourceFirst')
-                  : loadingSourceItems
-                    ? t('dlgLoadingAvailable')
-                    : selectableSourceItems.length === 0
-                      ? t('dlgNoItemsAtSource')
-                      : t('dlgSelectItem')
-              }
-            />
-          </SelectTrigger>
-          <SelectContent>
-            {selectableSourceItems.map((row) => (
-              <SelectItem key={row.item_id} value={row.item_id.toString()}>
-                {row.item_name ?? `#${row.item_id}`}
-                {row.item_unit ? ` (${row.item_unit})` : ''}
-                {' · '}
-                {getRemainingQty(row.item_id)} {t('dlgAvail')}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div data-help-tour={tourCreateMode ? 'transfer.tour-create.select-item' : undefined}>
+          <ItemSelectSummaryButton
+            className={cn('bg-background', tourCreateMode && 'help-guide-tour-field')}
+            ariaLabel={t('dlgSelectItem')}
+            emptyLabel={
+              !hasValidSource
+                ? t('dlgSelectSourceFirst')
+                : loadingSourceItems
+                  ? t('dlgLoadingAvailable')
+                  : selectableSourceItems.length === 0
+                    ? t('dlgNoItemsAtSource')
+                    : t('dlgSelectItem')
+            }
+            selectedLabel={selectedTransferItemLabel}
+            staleNumericId={itemId || null}
+            onClick={() => {
+              if (!hasValidSource || loadingSourceItems || selectableSourceItems.length === 0) return;
+              setItemPickerOpen(true);
+            }}
+          />
+        </div>
         <div className="flex flex-wrap items-end gap-2">
           <div className="grid min-w-[5rem] flex-1 gap-1">
             <Label className="text-xs text-muted-foreground">
@@ -429,6 +714,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
               placeholder="0"
               className="bg-background"
               disabled={!itemId || !hasValidSource}
+              dataHelpTour={tourCreateMode ? 'transfer.tour-create.line-qty' : undefined}
             />
           </div>
           <div className="relative shrink-0" data-add-item-hint-root>
@@ -443,6 +729,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
             <Button
               type="button"
               size="icon"
+              data-help-tour={tourCreateMode ? 'transfer.tour-create.line-add' : undefined}
               className={cn(
                 canAddLineItem
                   ? 'h-10 w-10 bg-brand-primary text-primary-foreground hover:bg-brand-primary-hover'
@@ -548,21 +835,33 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
           <Label>{t('dlgSourceType')}</Label>
           <Select
             value={sourceType}
+            onOpenChange={onTourSelectOpenChange}
             onValueChange={(v) => {
               setSourceType(v as typeof sourceType);
               setSourceId('');
               setSourceMachineDisplayLine('');
             }}
           >
-            <SelectTrigger className="mt-1">
+            <SelectTrigger
+              className={cn('mt-1', tourSelectTriggerClass)}
+              data-help-tour={tourCreateMode ? 'transfer.tour-create.source-type' : undefined}
+            >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
-              {SOURCE_TYPES.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {t(opt.labelKey)}
-                </SelectItem>
-              ))}
+            <SelectContent className={tourSelectContentClassName}>
+              {SOURCE_TYPES.map((opt) => {
+                const isTourSuggested = tourCreateMode && opt.value === 'storage';
+                return (
+                  <SelectItem
+                    key={opt.value}
+                    value={opt.value}
+                    className={cn(isTourSuggested && TOUR_SUGGESTED_SELECT_OPTION_CLASS)}
+                    data-tour-suggested-option={isTourSuggested ? 'true' : undefined}
+                  >
+                    {t(opt.labelKey)}
+                  </SelectItem>
+                );
+              })}
             </SelectContent>
           </Select>
         </div>
@@ -571,22 +870,41 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
           {sourceType === 'storage' || sourceType === 'damaged' ? (
             <Select
               value={sourceId || '__none__'}
+              onOpenChange={onTourSelectOpenChange}
               onValueChange={(v) => {
                 markSourceFactoryEdited();
                 setSourceId(v === '__none__' ? '' : v);
               }}
               required
             >
-              <SelectTrigger className="mt-1">
+              <SelectTrigger
+                className={cn('mt-1', tourSelectTriggerClass)}
+                data-help-tour={tourCreateMode ? 'transfer.tour-create.source' : undefined}
+              >
                 <SelectValue placeholder={t('dlgSelectFactory')} />
               </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">{t('dlgSelectFactoryEllipsis')}</SelectItem>
-                {factories.map((f) => (
-                  <SelectItem key={f.id} value={f.id.toString()}>
-                    {f.name}
-                  </SelectItem>
-                ))}
+              <SelectContent className={tourSelectContentClassName}>
+                {!tourCreateMode ? (
+                  <SelectItem value="__none__">{t('dlgSelectFactoryEllipsis')}</SelectItem>
+                ) : null}
+                {(tourCreateMode ? tourSourceFactories : factories).map((f) => {
+                  const isTourSuggestedSource =
+                    tourCreateMode &&
+                    tourCreateConfig != null &&
+                    f.id === tourCreateConfig.sourceFactoryId;
+                  return (
+                    <SelectItem
+                      key={f.id}
+                      value={f.id.toString()}
+                      className={cn(isTourSuggestedSource && TOUR_SUGGESTED_SELECT_OPTION_CLASS)}
+                      data-tour-suggested-option={isTourSuggestedSource ? 'true' : undefined}
+                    >
+                      {isTourSuggestedSource && tourCreateConfig
+                        ? tourCreateConfig.sourceDisplayName
+                        : f.name}
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
           ) : (
@@ -616,21 +934,33 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
           <Label>{t('dlgDestType')}</Label>
           <Select
             value={destType}
+            onOpenChange={onTourSelectOpenChange}
             onValueChange={(v) => {
               setDestType(v as typeof destType);
               setDestId('');
               setDestMachineDisplayLine('');
             }}
           >
-            <SelectTrigger className="mt-1">
+            <SelectTrigger
+              className={cn('mt-1', tourSelectTriggerClass)}
+              data-help-tour={tourCreateMode ? 'transfer.tour-create.dest-type' : undefined}
+            >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
-              {DEST_TYPES.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {t(opt.labelKey)}
-                </SelectItem>
-              ))}
+            <SelectContent className={tourSelectContentClassName}>
+              {DEST_TYPES.map((opt) => {
+                const isTourSuggested = tourCreateMode && opt.value === 'machine';
+                return (
+                  <SelectItem
+                    key={opt.value}
+                    value={opt.value}
+                    className={cn(isTourSuggested && TOUR_SUGGESTED_SELECT_OPTION_CLASS)}
+                    data-tour-suggested-option={isTourSuggested ? 'true' : undefined}
+                  >
+                    {t(opt.labelKey)}
+                  </SelectItem>
+                );
+              })}
             </SelectContent>
           </Select>
         </div>
@@ -639,6 +969,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
           {destType === 'storage' || destType === 'damaged' ? (
             <Select
               value={destId || '__none__'}
+              onOpenChange={onTourSelectOpenChange}
               onValueChange={(v) => {
                 markDestFactoryEdited();
                 setDestId(v === '__none__' ? '' : v);
@@ -648,7 +979,7 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
               <SelectTrigger className="mt-1">
                 <SelectValue placeholder={t('dlgSelectFactory')} />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={cn(tourSelectDropdownClass)}>
                 <SelectItem value="__none__">{t('dlgSelectFactoryEllipsis')}</SelectItem>
                 {destinationFactories.map((f) => (
                   <SelectItem key={f.id} value={f.id.toString()}>
@@ -658,23 +989,32 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
               </SelectContent>
             </Select>
           ) : destType === 'machine' ? (
-            <MachineSelectSummaryButton
-              onClick={() => setDestMachinePickerOpen(true)}
-              ariaLabel={
-                destMachineDisplayLine
-                  ? `Change destination machine. Current: ${destMachineDisplayLine}`
-                  : 'Select destination machine'
-              }
-              selectedLine={destMachineDisplayLine || null}
-              staleNumericId={destMachineDisplayLine ? null : destId || null}
-              compactLabel
-            />
+            <div>
+              <MachineSelectSummaryButton
+                className={cn(tourCreateMode && 'help-guide-tour-field')}
+                helpTourTarget={tourCreateMode ? 'transfer.tour-create.destination' : undefined}
+                onClick={() => setDestMachinePickerOpen(true)}
+                ariaLabel={
+                  destMachineDisplayLine
+                    ? `Change destination machine. Current: ${destMachineDisplayLine}`
+                    : 'Select destination machine'
+                }
+                selectedLine={destMachineDisplayLine || null}
+                staleNumericId={destMachineDisplayLine ? null : destId || null}
+                compactLabel
+              />
+            </div>
           ) : (
-            <Select value={destId} onValueChange={setDestId} required>
+            <Select
+              value={destId}
+              onOpenChange={onTourSelectOpenChange}
+              onValueChange={setDestId}
+              required
+            >
               <SelectTrigger className="mt-1">
                 <SelectValue placeholder={t('dlgSelectProject')} />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className={cn(tourSelectDropdownClass)}>
                 {projects.map((p) => (
                   <SelectItem key={p.id} value={p.id.toString()}>
                     {p.name}
@@ -687,17 +1027,42 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
       </div>
       </div>
 
+      {tourCreateMode && tourCreateConfig && sourceId && destId ? (
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {(() => {
+            const route = transferTourRouteLabels();
+            return `Storage · ${route.fromLabel} → Machine · ${route.toLabel}`;
+          })()}
+        </p>
+      ) : null}
+
       <div>
         <Label>{t('dlgDescription')}</Label>
-        <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t('dlgOptional')} className="mt-1" />
+        <Input
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder={t('dlgOptional')}
+          className="mt-1"
+          readOnly={tourCreateMode}
+          tabIndex={tourCreateMode ? -1 : undefined}
+        />
       </div>
     </div>
   );
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex h-[66vh] max-h-[66vh] w-[min(56rem,94vw)] max-w-none flex-col gap-4 overflow-hidden p-6 sm:max-w-none">
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next && tourCreateMode && transferTourActive) return;
+          onOpenChange(next);
+        }}
+      >
+        <DialogContent
+          className="flex h-[66vh] max-h-[66vh] w-[min(56rem,94vw)] max-w-none flex-col gap-4 overflow-hidden p-6 sm:max-w-none"
+          data-help-tour={tourCreateMode ? 'transfer.tour-create.shell' : undefined}
+        >
           <DialogHeader className="shrink-0 space-y-0 text-left">
             <DialogTitle>{t('dlgAddTransfer')}</DialogTitle>
           </DialogHeader>
@@ -712,7 +1077,12 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
             </div>
 
             <div className="flex shrink-0 justify-end gap-2 border-t border-border pt-4">
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={tourCreateMode && transferTourActive}
+              >
                 {tc('cancel')}
               </Button>
               <div className="relative" data-unadded-hint-root>
@@ -724,7 +1094,12 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
                     {t('dlgUnaddedHint')}
                   </div>
                 ) : null}
-                <Button type="submit" disabled={isLoading} className="bg-brand-primary hover:bg-brand-primary-hover">
+                <Button
+                  type="submit"
+                  disabled={isLoading}
+                  className="bg-brand-primary hover:bg-brand-primary-hover"
+                  data-help-tour={tourCreateMode ? 'transfer.tour-create.submit' : undefined}
+                >
                   {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   {t('dlgCreate')}
                 </Button>
@@ -734,6 +1109,39 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
         </DialogContent>
       </Dialog>
 
+      <ItemSelectorDialog
+        open={itemPickerOpen}
+        onOpenChange={setItemPickerOpen}
+        onSelect={handleTransferItemSelect}
+        inventoryOnly
+        inStockOnly
+        includeMachineStock={sourceType === 'machine'}
+        initialTab={sourceType === 'machine' ? 'machine' : 'storage'}
+        lockedStorageFactoryId={
+          sourceType === 'storage' || sourceType === 'damaged' ? sourceIdNum : undefined
+        }
+        lockedInventoryType={sourceType === 'damaged' ? 'DAMAGED' : sourceType === 'storage' ? 'STORAGE' : undefined}
+        lockedMachineId={sourceType === 'machine' ? sourceIdNum : undefined}
+        defaultFactoryId={sourceType !== 'machine' ? sourceIdNum : undefined}
+        defaultMachineId={sourceType === 'machine' ? sourceIdNum : undefined}
+        selectableItemIds={itemPickerSelectableIds.length > 0 ? itemPickerSelectableIds : undefined}
+        selectedItemId={itemId ? parseInt(itemId, 10) : undefined}
+        autoHighlightItemId={tourCreateMode && tourLineItemId != null ? tourLineItemId : undefined}
+        tourStorageHighlightItemId={tourCreateMode ? tourLineItemId ?? undefined : undefined}
+        tourStorageHighlightDataTour={
+          tourCreateMode && tourLineItemId != null ? 'transfer.tour-create.storage-item-row' : undefined
+        }
+        instantSelectStorageItemId={tourCreateMode ? tourLineItemId ?? undefined : undefined}
+        initialStorageSearch={tourCreateMode ? TRANSFER_TOUR_LINE.name : undefined}
+        shellDataHelpTour={tourCreateMode ? 'transfer.tour-create.item-picker' : undefined}
+        snapshotStorageRows={tourSnapshotStorageRows}
+        title={t('dlgSelectItem')}
+        description={
+          tourCreateMode
+            ? t('helpGuideTransfer.itemPickerDesc')
+            : 'Search and pick from stock at the selected source.'
+        }
+      />
       <MachineSelectorDialog
         open={sourceMachinePickerOpen}
         onOpenChange={setSourceMachinePickerOpen}
@@ -752,16 +1160,51 @@ const AddTransferOrderDialog: React.FC<AddTransferOrderDialogProps> = ({
       <MachineSelectorDialog
         open={destMachinePickerOpen}
         onOpenChange={setDestMachinePickerOpen}
-        initialFactoryId={globalFactory?.id}
+        initialFactoryId={
+          tourCreateMode && tourCreateConfig
+            ? tourCreateConfig.destMachineFactoryId
+            : globalFactory?.id
+        }
+        initialSectionId={
+          tourCreateMode && tourCreateConfig?.destMachineSectionId != null
+            ? tourCreateConfig.destMachineSectionId
+            : undefined
+        }
+        allowedMachineIds={
+          tourCreateMode && tourCreateConfig ? [tourCreateConfig.destMachineId] : undefined
+        }
+        allowedFactoryIds={tourDestPickerFactoryIds}
+        suggestedFactoryId={
+          tourCreateMode && tourCreateConfig ? tourCreateConfig.destFactoryId : undefined
+        }
+        allowedSectionIds={
+          tourCreateMode && tourCreateConfig?.destMachineSectionId != null
+            ? [tourCreateConfig.destMachineSectionId]
+            : undefined
+        }
+        hideFactorySectionPickers={tourCreateMode ? false : undefined}
+        shellDataHelpTour={
+          tourCreateMode ? 'transfer.tour-create.dest-machine-picker' : undefined
+        }
         title="Select destination machine"
-        description="Pick factory and section, highlight a machine, then confirm."
+        description={
+          tourCreateMode && tourCreateConfig
+            ? t('helpGuideTransfer.destMachinePickerDesc', {
+                machineName: tourCreateConfig.destMachineLabel,
+              })
+            : 'Pick factory and section, highlight a machine, then confirm.'
+        }
         onSelect={(m, ctx) => {
           if (isSameTransferLocation('machine', sourceId, 'machine', m.id)) {
             appToast.error('Destination cannot be the same as source');
             return;
           }
           setDestId(String(m.id));
-          setDestMachineDisplayLine(`${ctx.factoryAbbreviation} · ${ctx.sectionAbbreviation} · ${ctx.machineName}`);
+          setDestMachineDisplayLine(
+            tourCreateMode && tourCreateConfig
+              ? tourCreateConfig.destDisplayName
+              : `${ctx.factoryAbbreviation} · ${ctx.sectionAbbreviation} · ${ctx.machineName}`,
+          );
         }}
       />
     </>

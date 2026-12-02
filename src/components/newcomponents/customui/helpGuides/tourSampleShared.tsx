@@ -85,18 +85,42 @@ export function TourSampleApprovalsBar({
   );
 }
 
+export type TourSampleWorkflowStep = {
+  label: string;
+  done?: boolean;
+  active?: boolean;
+  activeHint?: string;
+};
+
+export const TOUR_SAMPLE_WORKFLOW_STEPS_PURCHASE: TourSampleWorkflowStep[] = [
+  { label: 'Confirm order details', done: true },
+  { label: 'Confirm supplier', done: false },
+  { label: 'Team approvals', done: false, active: true, activeHint: 'Waiting on approvers' },
+];
+
+/** Matches `TrWorkflowChecklist` when phase is `approve` (route + items ready, approvals pending). */
+export const TOUR_SAMPLE_WORKFLOW_STEPS_TRANSFER: TourSampleWorkflowStep[] = [
+  {
+    label: 'Order approval',
+    active: true,
+    activeHint: 'Get required approvals in the bar above',
+  },
+];
+
+export const TOUR_SAMPLE_WORKFLOW_STEPS_EXPENSE: TourSampleWorkflowStep[] = [
+  { label: 'Confirm order details', done: true },
+  { label: 'Team approvals', done: false, active: true, activeHint: 'Waiting on approvers' },
+];
+
 export function TourSampleWorkflowCard({
   title = 'Next steps',
   className,
+  steps = TOUR_SAMPLE_WORKFLOW_STEPS_PURCHASE,
 }: {
   title?: string;
   className?: string;
+  steps?: TourSampleWorkflowStep[];
 }) {
-  const steps = [
-    { label: 'Confirm order details', done: true },
-    { label: 'Confirm supplier', done: false },
-    { label: 'Team approvals', done: false, active: true },
-  ];
 
   return (
     <Card className={cn('flex h-full flex-col scroll-mt-6', className)}>
@@ -125,8 +149,8 @@ export function TourSampleWorkflowCard({
             )}
             <div className="min-w-0 pt-0.5">
               <p className="text-sm font-medium text-card-foreground">{step.label}</p>
-              {step.active ? (
-                <p className="text-xs text-muted-foreground mt-0.5">Waiting on approvers</p>
+              {step.active && step.activeHint ? (
+                <p className="text-xs text-muted-foreground mt-0.5">{step.activeHint}</p>
               ) : null}
             </div>
           </div>
@@ -136,7 +160,37 @@ export function TourSampleWorkflowCard({
   );
 }
 
-export function TourSampleCollaborationSection({ className }: { className?: string }) {
+export type TourSampleCollaborationVariant = 'purchase' | 'transfer' | 'expense';
+
+const TOUR_SAMPLE_COLLABORATION_COPY: Record<
+  TourSampleCollaborationVariant,
+  { peerMessage: string; selfMessage: string; attachmentHint: string }
+> = {
+  purchase: {
+    peerMessage: 'Please confirm supplier before we approve.',
+    selfMessage: 'Updated expected delivery — review when ready.',
+    attachmentHint: 'Quotes and invoices attach here',
+  },
+  transfer: {
+    peerMessage: 'Can you approve once the belt qty looks right?',
+    selfMessage: 'Route is set — waiting on approval from the bar above.',
+    attachmentHint: 'Photos and delivery notes attach here',
+  },
+  expense: {
+    peerMessage: 'Please confirm the utility line before we approve.',
+    selfMessage: 'Updated the amount from the bill — review when ready.',
+    attachmentHint: 'Bills and receipts attach here',
+  },
+};
+
+export function TourSampleCollaborationSection({
+  className,
+  variant = 'purchase',
+}: {
+  className?: string;
+  variant?: TourSampleCollaborationVariant;
+}) {
+  const copy = TOUR_SAMPLE_COLLABORATION_COPY[variant];
   return (
     <div
       id={ORDER_DISCUSSION_SECTION_ID}
@@ -153,11 +207,11 @@ export function TourSampleCollaborationSection({ className }: { className?: stri
           <div className="min-h-[11rem] space-y-3 rounded-lg border border-border bg-muted/20 p-3">
             <div className="max-w-[85%] rounded-lg bg-card border border-border px-3 py-2 text-sm">
               <p className="font-medium text-xs text-muted-foreground mb-1">Finance · yesterday</p>
-              <p className="text-card-foreground">Please confirm supplier before we approve.</p>
+              <p className="text-card-foreground">{copy.peerMessage}</p>
             </div>
             <div className="ml-auto max-w-[85%] rounded-lg bg-brand-primary/10 border border-brand-primary/20 px-3 py-2 text-sm">
               <p className="font-medium text-xs text-muted-foreground mb-1">You · today</p>
-              <p className="text-card-foreground">Updated expected delivery — review when ready.</p>
+              <p className="text-card-foreground">{copy.selfMessage}</p>
             </div>
           </div>
           <div className="h-10 rounded-md border border-dashed border-border bg-muted/30 px-3 text-sm text-muted-foreground flex items-center">
@@ -176,7 +230,7 @@ export function TourSampleCollaborationSection({ className }: { className?: stri
           <div className="flex min-h-[11rem] flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/20 px-4 text-center">
             <Paperclip className="h-6 w-6 text-muted-foreground/50 mb-2" aria-hidden />
             <p className="text-sm text-muted-foreground">No files yet</p>
-            <p className="text-xs text-muted-foreground mt-1">Quotes and invoices attach here</p>
+            <p className="text-xs text-muted-foreground mt-1">{copy.attachmentHint}</p>
           </div>
         </CardContent>
       </Card>

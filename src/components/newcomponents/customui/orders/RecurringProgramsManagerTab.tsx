@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,8 @@ import { appToast } from '@/lib/appToast';
 import { ChevronDown, ChevronRight, Loader2, Search } from 'lucide-react';
 import { formatRecurrenceProgramDateLabel } from '@/pages/newpages/orders/workOrderRecurrenceProgram';
 import { formatRecurrenceCadenceShortLabel } from '@/pages/newpages/orders/workOrderRecurrenceCadence';
+import { useHelpGuideTourActive } from '@/features/helpGuides/helpGuideSession';
+import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
 
 export interface RecurringProgramsManagerTabProps {
   enabled: boolean;
@@ -22,6 +24,9 @@ export interface RecurringProgramsManagerTabProps {
   machinesInScope: Machine[];
   onProgramsChanged?: () => void;
   onOpenWorkOrder?: (workOrderId: number) => void;
+  /** Tour-only program row (replaces API list while set). */
+  tourSampleProgram?: WorkOrderProgram | null;
+  tourSampleProgramMarkerId?: number | null;
 }
 
 function programCadenceLabel(program: WorkOrderProgram): string {
@@ -97,9 +102,17 @@ const RecurringProgramsManagerTab: React.FC<RecurringProgramsManagerTabProps> = 
   machinesInScope,
   onProgramsChanged,
   onOpenWorkOrder,
+  tourSampleProgram = null,
+  tourSampleProgramMarkerId = null,
 }) => {
+  const workOrdersTourActive = useHelpGuideTourActive([HELP_GUIDE_TOUR_ID.workOrders]);
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!workOrdersTourActive || tourSampleProgramMarkerId == null) return;
+    setExpandedId(tourSampleProgramMarkerId);
+  }, [workOrdersTourActive, tourSampleProgramMarkerId]);
   const [stoppingId, setStoppingId] = useState<number | null>(null);
 
   const machineNameById = useMemo(
@@ -109,11 +122,18 @@ const RecurringProgramsManagerTab: React.FC<RecurringProgramsManagerTabProps> = 
 
   const { data: programs = [], isLoading, error } = useGetWorkOrderProgramsQuery(
     { factory_id: factoryId! },
-    { skip: !enabled || factoryId == null },
+    { skip: !enabled || factoryId == null || tourSampleProgram != null },
   );
   const [stopProgram] = useStopWorkOrderProgramMutation();
 
+  useEffect(() => {
+    if (tourSampleProgram) {
+      setExpandedId(tourSampleProgram.id);
+    }
+  }, [tourSampleProgram]);
+
   const scopedPrograms = useMemo(() => {
+    if (tourSampleProgram) return [tourSampleProgram];
     let rows = programs;
     if (machineId != null) {
       rows = rows.filter((program) => program.machine_id === machineId);
@@ -122,7 +142,7 @@ const RecurringProgramsManagerTab: React.FC<RecurringProgramsManagerTabProps> = 
       if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
       return b.start_date.localeCompare(a.start_date);
     });
-  }, [programs, machineId]);
+  }, [programs, machineId, tourSampleProgram]);
 
   const filteredPrograms = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -156,7 +176,7 @@ const RecurringProgramsManagerTab: React.FC<RecurringProgramsManagerTabProps> = 
     }
   }
 
-  if (isLoading) {
+  if (isLoading && !tourSampleProgram) {
     return (
       <div className="flex flex-col items-center justify-center py-16">
         <Loader2 className="h-8 w-8 animate-spin text-brand-primary" />
@@ -164,7 +184,7 @@ const RecurringProgramsManagerTab: React.FC<RecurringProgramsManagerTabProps> = 
     );
   }
 
-  if (error) {
+  if (error && !tourSampleProgram) {
     return (
       <div className="flex flex-col items-center justify-center px-4 py-10 text-center text-sm text-destructive">
         Failed to load programs
@@ -211,8 +231,14 @@ const RecurringProgramsManagerTab: React.FC<RecurringProgramsManagerTabProps> = 
               const upcoming = occurrences.filter((row) => row.status === 'draft').length;
               const machineName = machineNameById.get(program.machine_id) ?? `Machine #${program.machine_id}`;
 
+              const tourMarker =
+                tourSampleProgramMarkerId != null && program.id === tourSampleProgramMarkerId;
+
               return (
-                <div key={program.id}>
+                <div
+                  key={program.id}
+                  data-help-tour={tourMarker ? 'work-orders.tour-recurrings.program' : undefined}
+                >
                   <div
                     className={cn(
                       'flex cursor-pointer items-start justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/40',
@@ -259,7 +285,7 @@ const RecurringProgramsManagerTab: React.FC<RecurringProgramsManagerTabProps> = 
                         </div>
                       </div>
                     </div>
-                    {program.status === 'active' ? (
+                    {program.status === 'active' && !tourMarker ? (
                       <div className="shrink-0" onClick={(event) => event.stopPropagation()}>
                         <Button
                           type="button"

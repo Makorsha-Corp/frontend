@@ -84,5 +84,21 @@
   "itemUpdatedSuccess": "আইটেম সফলভাবে আপডেট হয়েছে!",
   "itemUpdateFailed": "আইটেম আপডেট ব্যর্থ",
   "itemCreateFailed": "আইটেম তৈরি ব্যর্থ",
-  "requiredFieldMarker": "*"
+  "requiredFieldMarker": "*",
+  "helpGuideItems": {
+    "addTitle": "ক্যাটালগে যোগ করুন",
+    "addDesc": "নতুন উপাদান এখান থেকে শুরু। পরের ধাপে নাম, ইউনিট ও ট্যাগ সহ ফর্ম খুলবে।",
+    "createTitle": "আইটেম তৈরি",
+    "createDesc": "নিশ্চিত করলে ডায়ালগ বন্ধ হবে। নমুনা সারি তালিকায় দেখা যাবে।",
+    "openRowTitle": "বিস্তারিত খুলুন",
+    "openRowDesc": "ট্যাবে প্লেসমেন্ট, ক্রয় ও অ্যাক্টিভিটি আছে।",
+    "overviewTitle": "ওভারভিউ",
+    "overviewDesc": "KPI, ট্যাগ, স্টকের সংক্ষিপ্ত চিত্র। পরের ধাপে প্লেসমেন্ট ট্যাব।",
+    "placementTitle": "প্লেসমেন্ট",
+    "placementDesc": "স্টোরেজ ও মেশিনে পরিমাণ। পরের ধাপে ক্রয় ট্যাব।",
+    "purchasingTitle": "ক্রয়",
+    "purchasingDesc": "সাপ্লায়ার ও ক্রয় লাইন। পরের ধাপে অ্যাক্টিভিটি।",
+    "activityTitle": "অ্যাক্টিভিটি",
+    "activityDesc": "সাম্প্রতিক ইনভেন্টরি চালাচলন। ট্যাবগুলো দেখে নিন।"
+  }
 }

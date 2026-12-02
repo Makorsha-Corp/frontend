@@ -81,27 +81,33 @@ const PurchaseOrderListRow: React.FC<PurchaseOrderListRowProps> = ({
         onClick={onClick}
         className="min-w-0 flex-1 text-left px-3.5 py-2 hover:bg-muted/50 transition-colors"
       >
-        <div className="flex min-w-0 items-center justify-between gap-2.5">
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-            <ReferenceId size="sm" tone="default" weight="medium" className="truncate text-card-foreground">
-              {order.po_number}
-            </ReferenceId>
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              {stageBadges.map((badge) => (
-                <Badge
-                  key={badge.label}
-                  variant="secondary"
-                  className={cn('text-[11px] font-medium', badge.className)}
-                >
-                  {badge.label}
-                </Badge>
-              ))}
-            </div>
-          </div>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <ReferenceId
+            size="sm"
+            tone="default"
+            weight="medium"
+            className="min-w-0 flex-1 truncate text-card-foreground"
+          >
+            {order.po_number}
+          </ReferenceId>
           <span className="shrink-0 text-sm font-semibold tabular-nums text-card-foreground">
             {formatCurrency(Number(order.total_amount))}
           </span>
         </div>
+
+        {stageBadges.length > 0 ? (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {stageBadges.map((badge) => (
+              <Badge
+                key={badge.label}
+                variant="secondary"
+                className={cn('h-auto px-1.5 py-0 text-[10px] font-medium leading-tight', badge.className)}
+              >
+                {badge.label}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
 
         <div
           className="mt-0.5 min-w-0 truncate text-xs leading-snug text-muted-foreground"

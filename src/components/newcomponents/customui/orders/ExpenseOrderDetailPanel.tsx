@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFormatDateFromApi } from '@/hooks/useFormatDateFromApi';
 import DiscussionThread from '@/components/newcomponents/customui/DiscussionThread';
 import { ReferenceId } from '@/components/newcomponents/customui/ReferenceId';
@@ -73,9 +73,19 @@ import EoEventLogRow from './EoEventLogRow';
 import {
   deriveExpenseOrderStage,
   eoStageBadgeClassName,
+  getEoChecklistProgress,
   isExpenseOrderCompleted,
   type EoScrollSection,
 } from './expenseOrderMilestones';
+import {
+  HELP_GUIDE_EO_TOUR_ACTION_DONE_EVENT,
+  HELP_GUIDE_EO_TOUR_ACTION_EVENT,
+  type HelpGuideEoTourAction,
+} from '@/features/helpGuides/helpGuideSession';
+import { useExpenseTourSnapshotOptional } from '@/features/helpGuides/expenseTourSnapshot';
+import { isExpenseTourSnapshotOrderId } from '@/features/helpGuides/expenseTourSnapshotModel';
+import { isTourRecordPaymentActive } from '@/features/helpGuides/tourRecordPayment';
+import { ORDER_DISCUSSION_SECTION_ID } from '@/constants/discussion';
 import { isEoDetailsReady, isEoItemsReady } from './expenseOrderReadiness';
 import {
   ALLOCATION_TYPES,
@@ -120,22 +130,46 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const [scrollHighlightTarget, setScrollHighlightTarget] = useState<EoScrollSection | null>(null);
   const [markCompleteDialogOpen, setMarkCompleteDialogOpen] = useState(false);
+  const [tourPaymentOpen, setTourPaymentOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [showAbsoluteEventTimes, setShowAbsoluteEventTimes] = useState(false);
   const hadApprovalsBeforeEditRef = useRef(false);
 
   const { workspace, user } = useAppSelector((s) => s.auth);
   const currentUserId = user?.id ?? null;
+  const tourSnapshotOptional = useExpenseTourSnapshotOptional();
+  const activeTourSnapshot =
+    tourSnapshotOptional &&
+    isTourRecordPaymentActive({
+      snapshotActive: tourSnapshotOptional.state.active,
+      orderId: orderProp.id,
+      isSnapshotOrderId: isExpenseTourSnapshotOrderId,
+    })
+      ? tourSnapshotOptional
+      : null;
+  const isSnapshot = activeTourSnapshot != null;
+  const tourRecordPaymentMode = isSnapshot;
+  const tourSnapshot = activeTourSnapshot;
 
   const { data: orderFresh } = useGetExpenseOrderByIdQuery(orderProp.id, {
-    skip: skipOrderRefetch,
+    skip: skipOrderRefetch || isSnapshot,
   });
-  const order = skipOrderRefetch ? orderProp : (orderFresh ?? orderProp);
+  const order = activeTourSnapshot
+    ? activeTourSnapshot.state.order
+    : skipOrderRefetch
+      ? orderProp
+      : (orderFresh ?? orderProp);
 
-  const { data: items = [], isLoading: itemsLoading } =
-    useGetExpenseOrderItemsQuery(order.id);
-  const { data: approversData } = useGetExpenseOrderApproversQuery(order.id);
-  const { data: apiEvents = [] } = useGetExpenseOrderEventsQuery(order.id);
+  const { data: itemsFromApi = [], isLoading: itemsLoadingApi } =
+    useGetExpenseOrderItemsQuery(order.id, { skip: isSnapshot });
+  const items = activeTourSnapshot ? activeTourSnapshot.state.items : itemsFromApi;
+  const itemsLoading = isSnapshot ? false : itemsLoadingApi;
+
+  const { data: approversFromApi } = useGetExpenseOrderApproversQuery(order.id, { skip: isSnapshot });
+  const approversData = activeTourSnapshot ? activeTourSnapshot.state.approversList : approversFromApi;
+
+  const { data: eventsFromApi = [] } = useGetExpenseOrderEventsQuery(order.id, { skip: isSnapshot });
+  const apiEvents = activeTourSnapshot ? activeTourSnapshot.state.events : eventsFromApi;
   const { data: accounts = [] } = useGetAccountsQuery({
     skip: 0,
     limit: API_LIMITS.ACCOUNTS_LIST_MAX,
@@ -146,10 +180,11 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
     skip: !workspace?.id,
   });
   const { data: linkedInvoiceQuery } = useGetAccountInvoiceByIdQuery(order.invoice_id!, {
-    skip: order.invoice_id == null,
+    skip: isSnapshot || order.invoice_id == null || order.invoice_id < 0,
   });
-  const linkedInvoice =
-    order.invoice_id != null && linkedInvoiceQuery?.id === order.invoice_id
+  const linkedInvoice = activeTourSnapshot
+    ? activeTourSnapshot.state.invoice ?? undefined
+    : order.invoice_id != null && linkedInvoiceQuery?.id === order.invoice_id
       ? linkedInvoiceQuery
       : undefined;
 
@@ -188,6 +223,138 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
 
   const myApproval =
     currentUserId != null ? approvers.find((a) => a.user_id === currentUserId) : undefined;
+  const checklistProgress = useMemo(
+    () => getEoChecklistProgress(order, items.length, approvalSummary, linkedInvoice),
+    [order, items.length, approvalSummary, linkedInvoice],
+  );
+
+  const eoTourHelpCtxRef = useRef({
+    order,
+    myApprovalApproved: myApproval?.approved ?? false,
+    approvalMet: approvalSummary.met,
+    orderComplete,
+    checklistPhase: checklistProgress.phase,
+    linkedInvoice,
+    tourPaymentOpen,
+  });
+  eoTourHelpCtxRef.current = {
+    order,
+    myApprovalApproved: myApproval?.approved ?? false,
+    approvalMet: approvalSummary.met,
+    orderComplete,
+    checklistPhase: checklistProgress.phase,
+    linkedInvoice,
+    tourPaymentOpen,
+  };
+
+  useEffect(() => {
+    if (!order.is_tour_sample) return;
+
+    const dispatchDone = (action: HelpGuideEoTourAction) => {
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_EO_TOUR_ACTION_DONE_EVENT, { detail: action }));
+    };
+
+    const onEoTourAction = async (event: Event) => {
+      const action = (event as CustomEvent<HelpGuideEoTourAction>).detail;
+      const c = eoTourHelpCtxRef.current;
+      try {
+        if (action === 'approve') {
+          if (c.myApprovalApproved) {
+            dispatchDone(action);
+            return;
+          }
+          if (isSnapshot && tourSnapshot && currentUserId != null) {
+            tourSnapshot.approve(currentUserId, user?.name ?? user?.email ?? null);
+            appToast.success('Approved');
+            dispatchDone(action);
+            return;
+          }
+          await approveOrder(c.order.id).unwrap();
+          appToast.success('Approved');
+          dispatchDone(action);
+          return;
+        }
+        if (action === 'mark_complete') {
+          if (c.orderComplete) {
+            dispatchDone(action);
+            return;
+          }
+          if (c.checklistPhase !== 'mark_complete') {
+            appToast.error('Draft invoice must exist before marking complete');
+            return;
+          }
+          if (isSnapshot && tourSnapshot && currentUserId != null) {
+            tourSnapshot.markComplete(currentUserId);
+            appToast.success('Expense order marked complete — invoice finalized');
+            dispatchDone(action);
+            return;
+          }
+          await markComplete(c.order.id).unwrap();
+          appToast.success('Expense order marked complete — invoice finalized');
+          dispatchDone(action);
+          return;
+        }
+        if (action === 'open_payment') {
+          if (c.tourPaymentOpen) {
+            dispatchDone(action);
+            return;
+          }
+          const inv = c.linkedInvoice;
+          if (inv?.invoice_status !== 'confirmed') {
+            appToast.error('Finalize the invoice before recording payment');
+            return;
+          }
+          if (inv.payment_status === 'paid') {
+            dispatchDone(action);
+            return;
+          }
+          setTourPaymentOpen(true);
+          requestAnimationFrame(() => dispatchDone(action));
+          return;
+        }
+        if (action === 'confirm_payment') {
+          const inv = c.linkedInvoice;
+          if (inv?.payment_status === 'paid') {
+            dispatchDone(action);
+            return;
+          }
+          if (inv?.invoice_status !== 'confirmed' || !inv.allow_payments) {
+            appToast.error('Invoice is not ready for payment');
+            return;
+          }
+          const outstandingCents = Math.round(Number(inv.outstanding_amount) * 100);
+          if (!Number.isFinite(outstandingCents) || outstandingCents <= 0) {
+            appToast.error('No outstanding balance to pay');
+            return;
+          }
+          if (!tourRecordPaymentMode || !tourSnapshot) {
+            appToast.error('Practice payment is only available during the guided tour');
+            return;
+          }
+          tourSnapshot.confirmPayment();
+          appToast.success('Payment recorded successfully');
+          setTourPaymentOpen(false);
+          dispatchDone(action);
+        }
+      } catch (err: unknown) {
+        const e = err as { data?: { detail?: string } };
+        appToast.error(e?.data?.detail || 'Tour action failed');
+      }
+    };
+
+    window.addEventListener(HELP_GUIDE_EO_TOUR_ACTION_EVENT, onEoTourAction);
+    return () => window.removeEventListener(HELP_GUIDE_EO_TOUR_ACTION_EVENT, onEoTourAction);
+  }, [
+    order.is_tour_sample,
+    order.id,
+    approveOrder,
+    markComplete,
+    tourRecordPaymentMode,
+    tourSnapshot,
+    currentUserId,
+    user?.name,
+    user?.email,
+  ]);
   const assignedUserIds = new Set(approvers.map((a) => a.user_id));
   const assignableMembers = members.filter(
     (m) => m.status === 'active' && !assignedUserIds.has(m.user_id)
@@ -238,6 +405,7 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
   const dismissScrollHighlight = () => setScrollHighlightTarget(null);
 
   const saveDraftIfDirty = async () => {
+    if (isSnapshot) return;
     if (!isDirty) return;
     await updateOrder({
       id: order.id,
@@ -252,13 +420,32 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
     }).unwrap();
   };
 
-  const requestMarkComplete = () => setMarkCompleteDialogOpen(true);
+  const requestMarkComplete = () => {
+    if (order.is_tour_sample) {
+      void handleMarkComplete();
+      return;
+    }
+    setMarkCompleteDialogOpen(true);
+  };
 
   const handleMarkComplete = async () => {
     setMarkCompleteDialogOpen(false);
     try {
+      if (isSnapshot && tourSnapshot && currentUserId != null) {
+        tourSnapshot.markComplete(currentUserId);
+        window.dispatchEvent(
+          new CustomEvent(HELP_GUIDE_EO_TOUR_ACTION_DONE_EVENT, { detail: 'mark_complete' }),
+        );
+        appToast.success('Expense order completed — invoice finalized.');
+        return;
+      }
       await markComplete(order.id).unwrap();
-      const hint = showCompleteOrders
+      if (order.is_tour_sample) {
+        window.dispatchEvent(
+          new CustomEvent(HELP_GUIDE_EO_TOUR_ACTION_DONE_EVENT, { detail: 'mark_complete' }),
+        );
+      }
+      const hint = showCompleteOrders || order.is_tour_sample
         ? ''
         : ' Hidden from open orders list — enable Complete in the sidebar to see it there.';
       appToast.success(`Expense order completed — invoice finalized.${hint}`);
@@ -329,10 +516,24 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
   const handleToggleMyApproval = async () => {
     if (currentUserId == null || !myApproval) return;
     try {
+      if (isSnapshot && tourSnapshot) {
+        if (!myApproval.approved) {
+          tourSnapshot.approve(currentUserId, user?.name ?? user?.email ?? null);
+          window.dispatchEvent(
+            new CustomEvent(HELP_GUIDE_EO_TOUR_ACTION_DONE_EVENT, { detail: 'approve' }),
+          );
+        }
+        return;
+      }
       if (myApproval.approved) {
         await unapproveOrder(order.id).unwrap();
       } else {
         await approveOrder(order.id).unwrap();
+        if (order.is_tour_sample) {
+          window.dispatchEvent(
+            new CustomEvent(HELP_GUIDE_EO_TOUR_ACTION_DONE_EVENT, { detail: 'approve' }),
+          );
+        }
       }
     } catch (err: unknown) {
       const e = err as { data?: { detail?: string } };
@@ -341,6 +542,7 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
   };
 
   const handleCreateInvoice = async () => {
+    if (isSnapshot) return;
     try {
       await createInvoice(order.id).unwrap();
       appToast.success('Draft invoice created');
@@ -567,6 +769,7 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
               onScrollToSection={scrollToSection}
               onMarkComplete={requestMarkComplete}
               isMarkingComplete={isMarkingComplete}
+              markCompleteButtonId={order.is_tour_sample ? 'eo-mark-complete-btn' : undefined}
             />
           </div>
 
@@ -693,9 +896,36 @@ const ExpenseOrderDetailPanel: React.FC<ExpenseOrderDetailPanelProps> = ({
             onCreateInvoice={handleCreateInvoice}
             highlighted={scrollHighlightTarget === 'invoice'}
             onHighlightDismiss={dismissScrollHighlight}
+            invoiceFetchEnabled={!isSnapshot}
+            disableAccountNavigation={isSnapshot}
+            makePaymentButtonId={order.is_tour_sample ? 'eo-make-payment-btn' : undefined}
+            confirmPaymentButtonId={order.is_tour_sample ? 'eo-confirm-payment-btn' : undefined}
+            paymentOpen={order.is_tour_sample ? tourPaymentOpen : undefined}
+            onPaymentOpenChange={order.is_tour_sample ? setTourPaymentOpen : undefined}
+            tourRecordPaymentMode={tourRecordPaymentMode}
+            onTourPaymentConfirm={
+              isSnapshot && tourSnapshot ? () => tourSnapshot.confirmPayment() : undefined
+            }
+            onPaymentRecorded={
+              order.is_tour_sample
+                ? () => {
+                    setTourPaymentOpen(false);
+                    window.dispatchEvent(
+                      new CustomEvent(HELP_GUIDE_EO_TOUR_ACTION_DONE_EVENT, { detail: 'confirm_payment' }),
+                    );
+                  }
+                : undefined
+            }
           />
 
-          <DiscussionThread entityType="expense_order" entityId={order.id} />
+          <div id={ORDER_DISCUSSION_SECTION_ID}>
+            <DiscussionThread
+              entityType="expense_order"
+              entityId={order.id}
+              snapshotDiscussions={activeTourSnapshot ? activeTourSnapshot.state.discussions : undefined}
+              readOnly={isSnapshot}
+            />
+          </div>
 
           <Card className="flex flex-col max-h-[min(32rem,50vh)] overflow-hidden">
             <CardHeader className="p-4 pb-3 shrink-0">

@@ -87,11 +87,17 @@ const OrderHubShellHeader: React.FC<OrderHubShellHeaderProps> = ({
     ? { 'data-help-tour': `${helpGuideKind}.header-add` as const }
     : {};
   const pageTourId = helpGuideKind ? ORDER_HUB_HELP_TOURS[helpGuideKind] : null;
-  const helpGuideReplayMobile = pageTourId ? (
-    <HelpGuidePageReplayButton tourId={pageTourId} compact />
+
+  const helpGuideToolbarMobile = pageTourId ? (
+    <div className="flex shrink-0 items-center gap-2">
+      <HelpGuidePageReplayButton tourId={pageTourId} compact />
+    </div>
   ) : null;
-  const helpGuideReplayDesktop = pageTourId ? (
-    <HelpGuidePageReplayButton tourId={pageTourId} />
+
+  const helpGuideToolbarDesktop = pageTourId ? (
+    <div className="flex shrink-0 items-center gap-2">
+      <HelpGuidePageReplayButton tourId={pageTourId} />
+    </div>
   ) : null;
 
   return (
@@ -117,7 +123,7 @@ const OrderHubShellHeader: React.FC<OrderHubShellHeaderProps> = ({
                 <h1 className={appShellHeaderTitleClass}>{title}</h1>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {helpGuideReplayMobile}
+                {helpGuideToolbarMobile}
                 {mobileToolbarLeading}
                 {mobileToolbarExtras}
                 <AppShellHeaderInlineSearchToggle
@@ -181,7 +187,7 @@ const OrderHubShellHeader: React.FC<OrderHubShellHeaderProps> = ({
                 ) : null}
               </div>
               <div className="flex flex-wrap items-center justify-end gap-3 lg:ml-auto">
-                {helpGuideReplayDesktop}
+                {helpGuideToolbarDesktop}
                 {desktopToolbarLeading}
                 {desktopToolbarExtras}
                 <div className="relative w-[220px]">

@@ -22,6 +22,8 @@ export interface WorkOrderSheetTableProps {
   /** Week/day bands already show the day — hide date text, keep status chip (Active, Recurring, …). */
   hideStartDateLabel?: boolean;
   programSummariesByWorkOrderId?: Map<number, RecurrenceProgramSummary>;
+  /** Highlight this row for help tour (`data-help-tour="tour.sample-row"` on &lt;tr&gt;). */
+  helpTourSampleRowWorkOrderId?: number | null;
   /** Render table only — no scroll shell, loading, or empty states. */
   embed?: boolean;
   showHeader?: boolean;
@@ -41,6 +43,7 @@ const WorkOrderSheetTable: React.FC<WorkOrderSheetTableProps> = ({
   showStartDateColumn = false,
   hideStartDateLabel = false,
   programSummariesByWorkOrderId,
+  helpTourSampleRowWorkOrderId = null,
   embed = false,
   showHeader = true,
   isLoading = false,
@@ -62,6 +65,7 @@ const WorkOrderSheetTable: React.FC<WorkOrderSheetTableProps> = ({
         showStartDateColumn={showStartDateColumn}
         hideStartDateLabel={hideStartDateLabel}
         programSummariesByWorkOrderId={programSummariesByWorkOrderId}
+        helpTourSampleRowWorkOrderId={helpTourSampleRowWorkOrderId}
       />
     </table>
   );

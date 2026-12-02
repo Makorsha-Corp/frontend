@@ -32,6 +32,8 @@ export interface PurchaseOrderNavigatorPanelProps {
   formatDate: (d: string | null | undefined) => string;
   className?: string;
   showSample?: boolean;
+  /** When false, sample row hidden (e.g. tour create phase before lines exist). */
+  showTourSampleRow?: boolean;
   /** When true with showSample, only the sample row is listed (tour mode). */
   hideRealOrders?: boolean;
   sampleSelected?: boolean;
@@ -60,6 +62,7 @@ const PurchaseOrderNavigatorPanel: React.FC<PurchaseOrderNavigatorPanelProps> = 
   formatDate,
   className,
   showSample = false,
+  showTourSampleRow = true,
   hideRealOrders = false,
   sampleSelected = false,
   onSelectSample,
@@ -91,7 +94,7 @@ const PurchaseOrderNavigatorPanel: React.FC<PurchaseOrderNavigatorPanelProps> = 
 
       {/* List */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {showSample && onSelectSample ? (
+        {showSample && showTourSampleRow && onSelectSample ? (
           <TourSampleListRow
             title="Sample purchase order"
             subtitle="Tour only — resets when the guide ends"

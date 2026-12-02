@@ -24,6 +24,14 @@ import { cn } from '@/lib/utils';
 import { handleUnaddedItemDraftOnSubmit } from '@/components/newcomponents/customui/orders/useLineItemAddButtonHighlight';
 import { Check, Trash2 } from 'lucide-react';
 import AddItemDialog from '@/components/newcomponents/customui/AddItemDialog';
+import {
+  MACHINE_TOUR_CATALOG_ITEM_ID,
+  MACHINE_TOUR_ITEM_DRAFT,
+} from '@/features/helpGuides/machineTourCreateSeed';
+import {
+  HELP_GUIDE_MACHINE_TOUR_ITEM_QTY_AUTOFILL_EVENT,
+  HELP_GUIDE_MACHINE_TOUR_ITEM_SELECT_AUTOFILL_EVENT,
+} from '@/features/helpGuides/helpGuideSession';
 
 export type MachineItemDraft = {
   key: string;
@@ -46,6 +54,7 @@ export interface MachineDialogItemsBlockProps {
   hint?: string;
   addButtonHighlighted?: boolean;
   onAddButtonHighlightDismiss?: () => void;
+  tourCreateMode?: boolean;
 }
 
 export type MachineDialogItemsBlockHandle = {
@@ -55,13 +64,27 @@ export type MachineDialogItemsBlockHandle = {
     setUnaddedHintOpen: (open: boolean) => void;
     pulseAddButtonHighlight: () => void;
   }) => boolean;
+  /** Tour fake save: committed lines, or composer draft when Next beat React state. */
+  getTourSubmitLines: () => Array<{
+    item_id: number;
+    qty: number;
+    req_qty: number | null;
+    defective_qty: number | null;
+  }>;
 };
 
 const MachineDialogItemsBlock = forwardRef<
   MachineDialogItemsBlockHandle,
   MachineDialogItemsBlockProps
 >(function MachineDialogItemsBlock(
-  { lines, onLinesChange, hint, addButtonHighlighted = false, onAddButtonHighlightDismiss },
+  {
+    lines,
+    onLinesChange,
+    hint,
+    addButtonHighlighted = false,
+    onAddButtonHighlightDismiss,
+    tourCreateMode = false,
+  },
   ref
 ) {
   const { t } = useTranslation('machines');
@@ -83,24 +106,29 @@ const MachineDialogItemsBlock = forwardRef<
     setDefectiveQty('');
   };
 
-  useImperativeHandle(ref, () => ({
-    prepareSubmit: ({ unaddedHintOpen, setUnaddedHintOpen, pulseAddButtonHighlight }) => {
-      return (
-        handleUnaddedItemDraftOnSubmit({
-          hasUnaddedItemDraft,
-          unaddedHintOpen,
-          setUnaddedHintOpen,
-          pulseAddButtonHighlight,
-          clearDraft: clearComposerDraft,
-        }) === 'blocked'
-      );
-    },
-  }));
-
   const { data: itemsList = [], refetch: refetchItems } = useGetItemsQuery(
     { skip: 0, limit: API_LIMITS.STRICT_100 },
-    { skip: false }
+    { skip: tourCreateMode },
   );
+
+  useEffect(() => {
+    if (!tourCreateMode) return;
+    const onSelectAutofill = () => {
+      setItemId(String(MACHINE_TOUR_CATALOG_ITEM_ID));
+    };
+    const onQtyAutofill = () => {
+      const d = MACHINE_TOUR_ITEM_DRAFT;
+      setQty(String(d.qty));
+      setReqQty(d.req_qty != null ? String(d.req_qty) : '');
+      setDefectiveQty('');
+    };
+    window.addEventListener(HELP_GUIDE_MACHINE_TOUR_ITEM_SELECT_AUTOFILL_EVENT, onSelectAutofill);
+    window.addEventListener(HELP_GUIDE_MACHINE_TOUR_ITEM_QTY_AUTOFILL_EVENT, onQtyAutofill);
+    return () => {
+      window.removeEventListener(HELP_GUIDE_MACHINE_TOUR_ITEM_SELECT_AUTOFILL_EVENT, onSelectAutofill);
+      window.removeEventListener(HELP_GUIDE_MACHINE_TOUR_ITEM_QTY_AUTOFILL_EVENT, onQtyAutofill);
+    };
+  }, [tourCreateMode]);
 
   const usedItemIds = new Set(lines.map((l) => l.item_id));
   const availableItems = itemsList.filter((i) => !usedItemIds.has(i.id));
@@ -126,6 +154,50 @@ const MachineDialogItemsBlock = forwardRef<
     }
     return true;
   })();
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      prepareSubmit: ({ unaddedHintOpen, setUnaddedHintOpen, pulseAddButtonHighlight }) => {
+        return (
+          handleUnaddedItemDraftOnSubmit({
+            hasUnaddedItemDraft,
+            unaddedHintOpen,
+            setUnaddedHintOpen,
+            pulseAddButtonHighlight,
+            clearDraft: clearComposerDraft,
+          }) === 'blocked'
+        );
+      },
+      getTourSubmitLines: () => {
+        if (lines.length > 0) {
+          return lines.map((line) => ({
+            item_id: line.item_id,
+            qty: line.qty,
+            req_qty: line.req_qty,
+            defective_qty: line.defective_qty,
+          }));
+        }
+        if (!tourCreateMode || !canAddLineItem) return [];
+        const iid = parseInt(itemId, 10);
+        const q = parseInt(qty, 10);
+        const req = reqQty.trim() === '' ? null : parseInt(reqQty, 10);
+        const def = defectiveQty.trim() === '' ? null : parseInt(defectiveQty, 10);
+        if (isNaN(iid) || isNaN(q)) return [];
+        return [{ item_id: iid, qty: q, req_qty: req, defective_qty: def }];
+      },
+    }),
+    [
+      canAddLineItem,
+      defectiveQty,
+      hasUnaddedItemDraft,
+      itemId,
+      lines,
+      qty,
+      reqQty,
+      tourCreateMode,
+    ],
+  );
 
   useEffect(() => {
     if (canAddLineItem) setAddHintOpen(false);
@@ -180,18 +252,30 @@ const MachineDialogItemsBlock = forwardRef<
     onLinesChange((prev) => prev.filter((l) => l.key !== key));
   };
 
-  const resolveName = (id: number) =>
-    itemsList.find((i) => i.id === id)?.name ?? t('machineItemsItemFallback', { id });
+  const resolveName = (id: number) => {
+    if (tourCreateMode && id === MACHINE_TOUR_CATALOG_ITEM_ID) return MACHINE_TOUR_ITEM_DRAFT.name;
+    return itemsList.find((i) => i.id === id)?.name ?? t('machineItemsItemFallback', { id });
+  };
+
+  const resolveUnit = (id: number) => {
+    if (tourCreateMode && id === MACHINE_TOUR_CATALOG_ITEM_ID) return MACHINE_TOUR_ITEM_DRAFT.unit;
+    return itemsList.find((i) => i.id === id)?.unit;
+  };
 
   const addFormItemIdNum = parseInt(itemId, 10);
   const addFormUnit =
-    itemId !== '' && !isNaN(addFormItemIdNum)
-      ? itemsList.find((i) => i.id === addFormItemIdNum)?.unit
-      : undefined;
+    tourCreateMode && itemId !== '' && addFormItemIdNum === MACHINE_TOUR_CATALOG_ITEM_ID
+      ? MACHINE_TOUR_ITEM_DRAFT.unit
+      : itemId !== '' && !isNaN(addFormItemIdNum)
+        ? itemsList.find((i) => i.id === addFormItemIdNum)?.unit
+        : undefined;
 
   return (
     <>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
+        data-help-tour={tourCreateMode ? 'machines.tour-create.items' : undefined}
+      >
         <div className="flex shrink-0 flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
             <Label className="text-base">{t('machineItemsTitle')}</Label>
@@ -207,38 +291,66 @@ const MachineDialogItemsBlock = forwardRef<
         <TooltipProvider delayDuration={150}>
           <div className="shrink-0 space-y-2 rounded-lg border border-border bg-muted/20 p-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <Select
-                  value={itemId || '__none__'}
-                  onValueChange={(v) => setItemId(v === '__none__' ? '' : v)}
-                >
-                  <SelectTrigger className="w-full bg-background">
-                    <SelectValue placeholder={t('selectItem')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">{t('selectItem')}</SelectItem>
-                    {availableItems.map((i) => (
-                      <SelectItem key={i.id} value={i.id.toString()}>
-                        {i.name}
-                        {i.unit ? ` (${i.unit})` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {t('orDivider')}
-              </span>
-              <Button
-                type="button"
-                className="h-10 shrink-0 bg-brand-primary hover:bg-brand-primary-hover text-primary-foreground"
-                onClick={() => setIsAddItemOpen(true)}
+              <div
+                className="min-w-0 flex-1"
+                data-help-tour={tourCreateMode ? 'machines.tour-create.item-select' : undefined}
               >
-                {t('createItemPlus')}
-              </Button>
+                {tourCreateMode ? (
+                  <Select
+                    value={itemId || '__none__'}
+                    onValueChange={(v) => setItemId(v === '__none__' ? '' : v)}
+                  >
+                    <SelectTrigger className="w-full bg-background">
+                      <SelectValue placeholder={t('selectItem')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">{t('selectItem')}</SelectItem>
+                      <SelectItem value={String(MACHINE_TOUR_CATALOG_ITEM_ID)}>
+                        {MACHINE_TOUR_ITEM_DRAFT.name}
+                        {MACHINE_TOUR_ITEM_DRAFT.unit ? ` (${MACHINE_TOUR_ITEM_DRAFT.unit})` : ''}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Select
+                    value={itemId || '__none__'}
+                    onValueChange={(v) => setItemId(v === '__none__' ? '' : v)}
+                  >
+                    <SelectTrigger className="w-full bg-background">
+                      <SelectValue placeholder={t('selectItem')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">{t('selectItem')}</SelectItem>
+                      {availableItems.map((i) => (
+                        <SelectItem key={i.id} value={i.id.toString()}>
+                          {i.name}
+                          {i.unit ? ` (${i.unit})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+              {tourCreateMode ? null : (
+                <>
+                  <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('orDivider')}
+                  </span>
+                  <Button
+                    type="button"
+                    className="h-10 shrink-0 bg-brand-primary hover:bg-brand-primary-hover text-primary-foreground"
+                    onClick={() => setIsAddItemOpen(true)}
+                  >
+                    {t('createItemPlus')}
+                  </Button>
+                </>
+              )}
             </div>
             <div className="flex flex-wrap items-end gap-2">
-              <div className="grid min-w-[5rem] flex-1 gap-1">
+              <div
+                className="grid min-w-[5rem] flex-1 gap-1"
+                data-help-tour={tourCreateMode ? 'machines.tour-create.item-qty' : undefined}
+              >
                 <Label className="text-xs text-muted-foreground">
                   {addFormUnit
                     ? t('machineItemsQtyRequiredUnit', { unit: addFormUnit })
@@ -308,6 +420,7 @@ const MachineDialogItemsBlock = forwardRef<
                 <Button
                   type="button"
                   size="icon"
+                  data-help-tour={tourCreateMode ? 'machines.tour-create.item-add' : undefined}
                   className={cn(
                     canAddLineItem
                       ? 'h-10 w-10 bg-brand-primary hover:bg-brand-primary-hover text-primary-foreground'
@@ -341,9 +454,13 @@ const MachineDialogItemsBlock = forwardRef<
                   line.machineItemId == null &&
                   prev != null &&
                   prev.machineItemId != null;
-                const unit = itemsList.find((i) => i.id === line.item_id)?.unit;
+                const unit = resolveUnit(line.item_id);
                 return (
-                  <li key={line.key} className="px-3 py-2.5">
+                  <li
+                    key={line.key}
+                    className="px-3 py-2.5"
+                    data-help-tour={tourCreateMode && idx === 0 ? 'machines.tour-create.item-line' : undefined}
+                  >
                     {insertSep ? (
                       <div className="-mx-3 mb-3 px-3">
                         <Separator />
@@ -407,6 +524,7 @@ const MachineDialogItemsBlock = forwardRef<
                           />
                         </div>
                       </div>
+                      {tourCreateMode ? null : (
                       <Button
                         type="button"
                         variant="ghost"
@@ -417,6 +535,7 @@ const MachineDialogItemsBlock = forwardRef<
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
+                      )}
                     </div>
                   </li>
                 );
@@ -426,7 +545,9 @@ const MachineDialogItemsBlock = forwardRef<
         </div>
       </div>
 
-      <AddItemDialog open={isAddItemOpen} onOpenChange={setIsAddItemOpen} onSuccess={handleCreateItemSuccess} />
+      {tourCreateMode ? null : (
+        <AddItemDialog open={isAddItemOpen} onOpenChange={setIsAddItemOpen} onSuccess={handleCreateItemSuccess} />
+      )}
     </>
   );
 });

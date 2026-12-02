@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import { appToast } from '@/lib/appToast';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,8 @@ import type { InvoicePayment } from '@/types/invoicePayment';
 import { formatInvoiceCurrency } from './accountInvoiceFormatters';
 import { INVOICE_EVENT_VISUALS } from './invoiceEventVisuals';
 import { cn } from '@/lib/utils';
+import { canUseProductionRecordPayment, isTourSnapshotInvoiceId } from '@/features/helpGuides/tourRecordPayment';
+import { HELP_GUIDE_AC_TOUR_ACTION_EVENT } from '@/features/helpGuides/helpGuideSession';
 
 function formatPaymentDate(d: string): string {
   return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
@@ -45,6 +47,14 @@ interface AccountInvoicePaymentsSectionProps {
   embedded?: boolean;
   highlightPaymentId?: number;
   readOnly?: boolean;
+  makePaymentButtonId?: string;
+  confirmPaymentButtonId?: string;
+  paymentOpen?: boolean;
+  onPaymentOpenChange?: (open: boolean) => void;
+  onPaymentRecorded?: () => void;
+  tourPayments?: InvoicePayment[];
+  onTourPaymentSubmit?: () => void;
+  onTourMakePaymentClick?: () => void;
 }
 
 const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps> = ({
@@ -52,17 +62,33 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
   embedded = false,
   highlightPaymentId,
   readOnly = false,
+  makePaymentButtonId,
+  confirmPaymentButtonId,
+  paymentOpen: paymentOpenProp,
+  onPaymentOpenChange,
+  onPaymentRecorded,
+  tourPayments,
+  onTourPaymentSubmit,
+  onTourMakePaymentClick,
 }) => {
-  const { data: payments = [], isLoading: isLoadingPayments } = useGetInvoicePaymentsByInvoiceQuery(
+  const isTourInvoice = isTourSnapshotInvoiceId(invoice.id);
+  const { data: fetchedPayments = [], isLoading: isLoadingPayments } = useGetInvoicePaymentsByInvoiceQuery(
     { invoice_id: invoice.id, skip: 0, limit: 100 },
-    { skip: !invoice.id }
+    { skip: !invoice.id || isTourInvoice },
   );
+  const payments = isTourInvoice ? (tourPayments ?? []) : fetchedPayments;
 
   const [createPayment, { isLoading: isCreatingPayment }] = useCreateInvoicePaymentMutation();
   const [voidPayment, { isLoading: isVoidingPayment }] = useVoidInvoicePaymentMutation();
 
   // Make payment dialog
-  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [paymentOpenInternal, setPaymentOpenInternal] = useState(false);
+  const paymentOpenControlled = paymentOpenProp !== undefined;
+  const paymentOpen = paymentOpenControlled ? paymentOpenProp! : paymentOpenInternal;
+  const setPaymentOpen = (open: boolean) => {
+    onPaymentOpenChange?.(open);
+    if (!paymentOpenControlled) setPaymentOpenInternal(open);
+  };
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentDate, setPaymentDate] = useState(() => todayLocalDateKey());
   const [paymentMethod, setPaymentMethod] = useState('');
@@ -79,6 +105,26 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
     () => invoice.invoice_status === 'voided'
   );
   const highlightRef = useRef<HTMLDivElement | null>(null);
+  const paymentOpenWasRef = useRef(false);
+
+  useEffect(() => {
+    const cents = Math.round(Number(invoice.outstanding_amount) * 100);
+    const safe = Number.isFinite(cents) && cents > 0 ? (cents / 100).toFixed(2) : '';
+    if (paymentOpen && !paymentOpenWasRef.current) {
+      setPaymentAmount(safe);
+      setPaymentDate(todayLocalDateKey());
+      setPaymentMethod('');
+      setPaymentReference('');
+      setPaymentNotes('');
+    } else if (paymentOpen && cents > 0) {
+      setPaymentAmount((prev) => {
+        const prevCents = Math.round(Number(prev) * 100);
+        if (!Number.isFinite(prevCents) || prevCents > cents) return safe;
+        return prev;
+      });
+    }
+    paymentOpenWasRef.current = paymentOpen;
+  }, [paymentOpen, invoice.id, invoice.outstanding_amount]);
 
   const isConfirmed = invoice.invoice_status === 'confirmed';
   const isFinalized = isConfirmed;
@@ -97,8 +143,14 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
   const activePayments = payments.filter((p) => !p.is_voided);
   const voidedPayments = payments.filter((p) => p.is_voided);
 
+  const outstandingCents = () => {
+    const cents = Math.round(Number(invoice.outstanding_amount) * 100);
+    return Number.isFinite(cents) && cents > 0 ? cents : 0;
+  };
+
   const openPaymentDialog = () => {
-    setPaymentAmount(invoice.outstanding_amount > 0 ? String(invoice.outstanding_amount) : '');
+    const cents = outstandingCents();
+    setPaymentAmount(cents > 0 ? (cents / 100).toFixed(2) : '');
     setPaymentDate(todayLocalDateKey());
     setPaymentMethod('');
     setPaymentReference('');
@@ -107,11 +159,24 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
   };
 
   const handleCreatePayment = async () => {
-    const amount = Number(paymentAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (!canUseProductionRecordPayment(invoice.id)) {
+      if (onTourPaymentSubmit) {
+        window.dispatchEvent(
+          new CustomEvent(HELP_GUIDE_AC_TOUR_ACTION_EVENT, { detail: 'confirm_payment' }),
+        );
+        return;
+      }
+      appToast.error('Use the tour practice payment on guided orders');
+      return;
+    }
+    const outstanding = outstandingCents();
+    let amountCents = Math.round(Number(paymentAmount) * 100);
+    if (!Number.isFinite(amountCents) || amountCents <= 0) {
       appToast.error('Enter a valid payment amount');
       return;
     }
+    if (outstanding > 0 && amountCents > outstanding) amountCents = outstanding;
+    const amount = amountCents / 100;
     try {
       await createPayment({
         invoice_id: invoice.id,
@@ -123,6 +188,7 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
       }).unwrap();
       appToast.success('Payment recorded successfully');
       setPaymentOpen(false);
+      onPaymentRecorded?.();
     } catch (err: unknown) {
       const e = err as { data?: { detail?: string } };
       appToast.error(e?.data?.detail || 'Failed to record payment');
@@ -174,7 +240,17 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
               </Badge>
             </CardTitle>
             {!isVoided && !readOnly && canAddPayment && (
-              <Button size="sm" onClick={openPaymentDialog}>
+              <Button
+                id={makePaymentButtonId}
+                size="sm"
+                onClick={() => {
+                  if (onTourMakePaymentClick) {
+                    onTourMakePaymentClick();
+                    return;
+                  }
+                  openPaymentDialog();
+                }}
+              >
                 <CreditCard className="mr-1.5 h-4 w-4" />
                 Make Payment
               </Button>
@@ -191,7 +267,7 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
             activePayments.length > 4 && 'max-h-[min(16rem,30vh)] overflow-y-auto'
           )}
         >
-          {isLoadingPayments ? (
+          {isLoadingPayments && !isTourInvoice ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading payments...
@@ -305,7 +381,7 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
         <>
       {/* ── Make payment dialog ── */}
       <Dialog open={paymentOpen} onOpenChange={setPaymentOpen}>
-        <DialogContent className="w-[min(34rem,94vw)] max-w-none">
+        <DialogContent className="w-[min(34rem,94vw)] max-w-none" data-production-record-payment>
           <DialogHeader>
             <DialogTitle>Record Payment</DialogTitle>
             <DialogDescription>
@@ -371,7 +447,11 @@ const AccountInvoicePaymentsSection: React.FC<AccountInvoicePaymentsSectionProps
             <Button variant="outline" onClick={() => setPaymentOpen(false)} disabled={isCreatingPayment}>
               Cancel
             </Button>
-            <Button onClick={handleCreatePayment} disabled={isCreatingPayment}>
+            <Button
+              id={confirmPaymentButtonId}
+              onClick={handleCreatePayment}
+              disabled={isCreatingPayment}
+            >
               {isCreatingPayment ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : 'Record Payment'}
             </Button>
           </DialogFooter>

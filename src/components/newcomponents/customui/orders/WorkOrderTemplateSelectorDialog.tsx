@@ -367,7 +367,10 @@ const WorkOrderTemplateSelectorDialog: React.FC<WorkOrderTemplateSelectorDialogP
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex h-[min(70vh,640px)] w-[min(48rem,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
+        <DialogContent
+          className="flex h-[min(70vh,640px)] w-[min(48rem,94vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+          data-help-tour={isManageMode ? 'work-orders.tour-templates.shell' : undefined}
+        >
           {isManageMode ? (
             <>
               <DialogHeader className="shrink-0 space-y-1 border-b border-border py-4 pl-6 pr-14">

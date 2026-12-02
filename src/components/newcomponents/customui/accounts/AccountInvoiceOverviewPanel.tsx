@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { Loader2 } from 'lucide-react';
 import OrderDetailsSummary from '@/components/newcomponents/customui/orders/OrderDetailsSummary';
 import { useGetAccountInvoiceByIdQuery, useGetInvoiceEventsQuery } from '@/features/accountInvoices/accountInvoicesApi';
@@ -10,6 +10,7 @@ import AccountInvoicePaymentsSection from './AccountInvoicePaymentsSection';
 import InvoiceEventLogCard from './InvoiceEventLogCard';
 import InvoicePaymentStatusBadge from './InvoicePaymentStatusBadge';
 import { cn } from '@/lib/utils';
+import { isTourSnapshotInvoiceId } from '@/features/helpGuides/tourRecordPayment';
 
 export interface AccountInvoiceOverviewPanelProps {
   invoiceId: number;
@@ -27,6 +28,11 @@ export interface AccountInvoiceOverviewPanelProps {
   paymentsReadOnly?: boolean;
   /** Tighter layout for calendar popover embed. */
   embedded?: boolean;
+  makePaymentButtonId?: string;
+  confirmPaymentButtonId?: string;
+  paymentOpen?: boolean;
+  onPaymentOpenChange?: (open: boolean) => void;
+  onPaymentRecorded?: () => void;
 }
 
 const AccountInvoiceOverviewPanel: React.FC<AccountInvoiceOverviewPanelProps> = ({
@@ -41,13 +47,18 @@ const AccountInvoiceOverviewPanel: React.FC<AccountInvoiceOverviewPanelProps> = 
   highlightPaymentId,
   paymentsReadOnly = false,
   embedded = false,
+  makePaymentButtonId,
+  confirmPaymentButtonId,
+  paymentOpen,
+  onPaymentOpenChange,
+  onPaymentRecorded,
 }) => {
   const { data: fetchedInvoice, isLoading, isError } = useGetAccountInvoiceByIdQuery(invoiceId, {
-    skip: !fetchEnabled,
+    skip: !fetchEnabled || isTourSnapshotInvoiceId(invoiceId),
   });
   const invoice = fetchedInvoice ?? invoiceProp;
   const { data: events = [] } = useGetInvoiceEventsQuery(invoiceId, {
-    skip: !showEventLog || !fetchEnabled,
+    skip: !showEventLog || !fetchEnabled || isTourSnapshotInvoiceId(invoiceId),
   });
 
   const { data: account } = useGetAccountByIdQuery(invoice?.account_id ?? 0, {
@@ -59,7 +70,7 @@ const AccountInvoiceOverviewPanel: React.FC<AccountInvoiceOverviewPanelProps> = 
 
   const { orderNumber: fetchedOrderNumber, isLoading: isOrderLoading } = useLinkedOrderForInvoice(
     invoiceId,
-    { skip: !fetchEnabled || linkedOrderNumberProp !== undefined },
+    { skip: !fetchEnabled || isTourSnapshotInvoiceId(invoiceId) || linkedOrderNumberProp !== undefined },
   );
   const linkedOrderNumber =
     linkedOrderNumberProp !== undefined ? linkedOrderNumberProp : fetchedOrderNumber;
@@ -127,6 +138,11 @@ const AccountInvoiceOverviewPanel: React.FC<AccountInvoiceOverviewPanelProps> = 
         embedded={embedded}
         highlightPaymentId={highlightPaymentId}
         readOnly={paymentsReadOnly}
+        makePaymentButtonId={makePaymentButtonId}
+        confirmPaymentButtonId={confirmPaymentButtonId}
+        paymentOpen={paymentOpen}
+        onPaymentOpenChange={onPaymentOpenChange}
+        onPaymentRecorded={onPaymentRecorded}
       />
 
       {showEventLog ? <InvoiceEventLogCard events={events} invoice={invoice} /> : null}

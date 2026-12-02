@@ -54,11 +54,17 @@ import MachineActivityEventLogRow from './MachineActivityEventLogRow';
 import MachineActivityWorkOrderGroupRow from './MachineActivityWorkOrderGroupRow';
 import { groupMachineActivityEvents } from './machineActivityGrouping';
 import MachineWorkOrdersPanel from './orders/MachineWorkOrdersPanel';
+import MachineTourWorkOrdersPanel from './helpGuides/MachineTourWorkOrdersPanel';
+import MachineTourItemsPanel from './helpGuides/MachineTourItemsPanel';
 import { useDeleteMachineMaintenanceLogMutation } from '@/features/machineMaintenanceLogs/machineMaintenanceLogsApi';
 import { cn } from '@/lib/utils';
 import { getHighlightedEventType, activeEventButtonClass } from '@/lib/machineVisualStatus';
 import { MACHINE_EVENT_STATUS_TOOLTIPS } from '@/lib/machineStatusTooltips';
 import { apiErrorDetail } from '@/utils/apiError';
+import { useMachineTourSnapshotOptional } from '@/features/helpGuides/machineTourSnapshot';
+import { isMachineTourSnapshotMachineId } from '@/features/helpGuides/machineTourSnapshotModel';
+import { HELP_GUIDE_MACHINE_TOUR_ACTION_EVENT } from '@/features/helpGuides/helpGuideSession';
+import type { MachineActivityEvent } from '@/types/machineActivityEvent';
 
 export interface MachineDetailBodyProps {
   machine: Machine;
@@ -72,6 +78,10 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
   onMachineUpdated,
 }) => {
   const { t } = useTranslation('machines');
+  const tourSnapshot = useMachineTourSnapshotOptional();
+  const isTourMachine =
+    isMachineTourSnapshotMachineId(machine.id) && (tourSnapshot?.state.active ?? false);
+
   const statusControls = useMemo(
     () =>
       [
@@ -112,7 +122,7 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
   const [activityTo, setActivityTo] = useState('');
   const [activityType, setActivityType] = useState('all');
 
-  const { data: activityEvents = [], isLoading: activityLoading } = useGetMachineActivityEventsQuery(
+  const { data: apiActivityEvents = [], isLoading: activityLoading } = useGetMachineActivityEventsQuery(
     {
       machine_id: machine.id,
       skip: 0,
@@ -121,8 +131,12 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
       to_date: activityTo || undefined,
       event_type: activityType !== 'all' ? activityType : undefined,
     },
-    { skip: !machine.id },
+    { skip: isTourMachine || !machine.id },
   );
+  const activityEvents: MachineActivityEvent[] = isTourMachine
+    ? (tourSnapshot?.state.activityEvents ?? [])
+    : apiActivityEvents;
+  const activityLoadingResolved = isTourMachine ? false : activityLoading;
   const groupedActivityEvents = useMemo(() => groupMachineActivityEvents(activityEvents), [activityEvents]);
 
   const activityFilterCount = useMemo(() => {
@@ -139,12 +153,15 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
     setActivityType('all');
   };
 
-  const { data: machineItems } = useGetMachineItemsQuery(
+  const { data: apiMachineItems } = useGetMachineItemsQuery(
     { machine_id: machine.id, skip: 0, limit: 100 },
-    { skip: !machine.id }
+    { skip: isTourMachine || !machine.id },
   );
+  const machineItems = isTourMachine
+    ? (tourSnapshot?.state.machineItems ?? [])
+    : (apiMachineItems ?? []);
 
-  const { data: items } = useGetItemsQuery({ skip: 0, limit: 100 }, { skip: !machine.id });
+  const { data: items } = useGetItemsQuery({ skip: 0, limit: 100 }, { skip: isTourMachine || !machine.id });
   const [deleteMaintenanceLog] = useDeleteMachineMaintenanceLogMutation();
 
   const itemsMap = useMemo(() => {
@@ -166,6 +183,12 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
   };
 
   const handleStatusChange = async (eventType: MachineEventType) => {
+    if (isTourMachine) {
+      if (eventType !== 'RUNNING' && eventType !== 'MAINTENANCE') return;
+      const detail = eventType === 'RUNNING' ? 'running' : 'maintenance';
+      window.dispatchEvent(new CustomEvent(HELP_GUIDE_MACHINE_TOUR_ACTION_EVENT, { detail }));
+      return;
+    }
     try {
       await createEvent({
         machine_id: machine.id,
@@ -244,9 +267,18 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
         <div>
           <p className={cn(sectionLabel, 'mb-2')}>{t('detailStatus')}</p>
           <TooltipProvider delayDuration={300}>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2">
+            <div
+              className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-2"
+              data-help-tour="machines.detail-status"
+            >
               {statusControls.map(({ type, shortLabel, icon }) => {
                 const active = highlightedType === type;
+                const statusButtonId =
+                  type === 'RUNNING'
+                    ? 'mc-status-running'
+                    : type === 'MAINTENANCE'
+                      ? 'mc-status-maintenance'
+                      : undefined;
                 return (
                   <Tooltip key={type}>
                     <TooltipTrigger asChild>
@@ -254,8 +286,9 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
                         type="button"
                         variant="outline"
                         size="sm"
+                        id={statusButtonId}
                         onClick={() => handleStatusChange(type)}
-                        disabled={isCreatingEvent}
+                        disabled={isTourMachine ? false : isCreatingEvent}
                         className={cn(
                           'h-9 justify-center gap-1.5 px-2 text-xs font-medium',
                           active && activeEventButtonClass(type),
@@ -288,6 +321,9 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
           </div>
         ) : null}
 
+        {isTourMachine ? (
+          <MachineTourItemsPanel machineItems={machineItems} />
+        ) : (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className={sectionLabel}>{t('detailItemsOnMachine')}</p>
@@ -564,18 +600,22 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
             </>
           )}
         </div>
+        )}
 
         <Separator className="bg-border" />
 
-        <MachineWorkOrdersPanel machine={machine} />
+        {isTourMachine ? <MachineTourWorkOrdersPanel /> : <MachineWorkOrdersPanel machine={machine} />}
 
-        <Card className="flex max-h-[min(32rem,50vh)] flex-col overflow-hidden border-border shadow-none">
+        <Card
+          className="flex max-h-[min(32rem,50vh)] flex-col overflow-hidden border-border shadow-none"
+          data-help-tour="machines.activity-log"
+        >
           <CardHeader className="shrink-0 space-y-0 p-4 pb-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <CardTitle className="flex items-center gap-2 text-base font-semibold leading-none">
                 <History className="h-4 w-4 text-muted-foreground" />
                 Event Log
-                {!activityLoading && (
+                {!activityLoadingResolved && (
                   <Badge variant="outline" className="ml-1 font-normal">
                     {activityEvents.length}
                   </Badge>
@@ -658,7 +698,7 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
             </div>
           </CardHeader>
           <CardContent className="min-h-0 flex-1 overflow-y-auto p-0 px-4 pb-4">
-            {activityLoading ? (
+            {activityLoadingResolved ? (
               <div className="flex justify-center py-8">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
@@ -683,7 +723,7 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
                       key={item.event.id}
                       event={item.event}
                       isLast={isLast}
-                      onDeleteMaintenance={handleDeleteMaintenanceLog}
+                      onDeleteMaintenance={isTourMachine ? undefined : handleDeleteMaintenanceLog}
                     />
                   );
                 })}
@@ -693,14 +733,16 @@ export const MachineDetailBody: React.FC<MachineDetailBodyProps> = ({
         </Card>
       </div>
 
+      {isTourMachine ? null : (
       <AddMachineItemDialog
         open={isAddItemOpen}
         onOpenChange={setIsAddItemOpen}
         machineId={machine.id}
         machineName={machine.name}
-        existingItemIds={(machineItems ?? []).map((mi) => mi.item_id)}
+        existingItemIds={machineItems.map((mi) => mi.item_id)}
         onSuccess={onMachineUpdated}
       />
+      )}
     </>
   );
 };

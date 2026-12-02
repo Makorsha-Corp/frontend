@@ -48,6 +48,8 @@ export interface BatchRunSelectedStepPanelProps {
   saveConditionsBusy?: boolean;
   nextStepOffer?: { afterLogId: number; nextLogId: number; stageName: string } | null;
   onGoToNextStep?: () => void;
+  startButtonId?: string;
+  finishButtonId?: string;
   children?: React.ReactNode;
 }
 
@@ -74,6 +76,8 @@ const BatchRunSelectedStepPanel: React.FC<BatchRunSelectedStepPanelProps> = ({
   saveConditionsBusy = false,
   nextStepOffer = null,
   onGoToNextStep,
+  startButtonId,
+  finishButtonId,
   children,
 }) => {
   const formatDateTime = useFormatDateTimeFromApi();
@@ -141,6 +145,7 @@ const BatchRunSelectedStepPanel: React.FC<BatchRunSelectedStepPanelProps> = ({
             {log.status === 'pending' ? (
               <Button
                 type="button"
+                id={startButtonId}
                 variant="default"
                 className="bg-brand-primary hover:bg-brand-primary-hover"
                 disabled={!canStartStep}
@@ -169,6 +174,7 @@ const BatchRunSelectedStepPanel: React.FC<BatchRunSelectedStepPanelProps> = ({
             ) : null}
             {log.status === 'in_progress' ? (
               <BlockedActionButton
+                id={finishButtonId}
                 variant="default"
                 size="default"
                 className="h-10 bg-brand-primary px-4 hover:bg-brand-primary-hover"

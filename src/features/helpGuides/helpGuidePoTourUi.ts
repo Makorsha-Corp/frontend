@@ -6,6 +6,15 @@ import {
   type HelpGuidePoReceivingTourMode,
 } from '@/features/helpGuides/helpGuideSession';
 
+export const PO_CREATE_DIALOG_TOUR_SELECTORS = new Set([
+  '[data-help-tour="purchase.tour-create.shell"]',
+  '[data-help-tour="purchase.tour-create.select-item"]',
+  '[data-help-tour="purchase.tour-create.line-draft-qty"]',
+  '[data-help-tour="purchase.tour-create.line-draft-price"]',
+  '[data-help-tour="purchase.tour-create.line-draft-add"]',
+  '[data-help-tour="purchase.tour-create.submit"]',
+]);
+
 export const PO_RECEIVING_DIALOG_TOUR_SELECTORS = new Set([
   '#po-receive-items-btn',
   '#po-receive-qty-line-0-stepper',

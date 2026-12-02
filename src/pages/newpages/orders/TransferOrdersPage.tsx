@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFormatDateFromApi } from '@/hooks/useFormatDateFromApi';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -25,7 +25,10 @@ import TransferOrdersOverviewPanel from '@/components/newcomponents/customui/ord
 import TransferOrderNavigatorPanel from '@/components/newcomponents/customui/orders/TransferOrderNavigatorPanel';
 import { useIsLgScreen } from '@/hooks/useIsLgScreen';
 import { cn } from '@/lib/utils';
-import AddTransferOrderDialog from '@/components/newcomponents/customui/orders/AddTransferOrderDialog';
+import AddTransferOrderDialog, {
+  type TransferTourCreateConfig,
+} from '@/components/newcomponents/customui/orders/AddTransferOrderDialog';
+import { buildTransferTourCreateConfig } from '@/features/helpGuides/transferTourCreateSeed';
 import { API_LIMITS } from '@/constants/apiLimits';
 import { type TransferOrderSummaryStats } from './transferOrdersOverviewData';
 import {
@@ -37,11 +40,21 @@ import { HELP_GUIDE_TOUR_ID } from '@/features/helpGuides/helpGuideTourIds';
 import { useAutoHelpGuide } from '@/features/helpGuides/useAutoHelpGuide';
 import {
   useCloseFiltersOnTourEvent,
+  useOpenCreateTransferOnTourEvent,
   useOpenFiltersOnTourEvent,
   useResetSelectionWhenTourStarts,
   useTourSampleDetail,
 } from '@/features/helpGuides/useTourPreview';
-import TransferOrderTourSampleDetail from '@/components/newcomponents/customui/helpGuides/TransferOrderTourSampleDetail';
+import {
+  TransferTourSnapshotProvider,
+  useTransferTourSnapshot,
+} from '@/features/helpGuides/transferTourSnapshot';
+import {
+  isTransferTourSnapshotOrderId,
+  TRANSFER_TOUR_ORDER_ID,
+} from '@/features/helpGuides/transferTourSnapshotModel';
+import { setPostTourSampleExplore } from '@/features/helpGuides/helpGuideSession';
+import { useAppSelector } from '@/app/hooks';
 import {
   clearTransferOrderFilterParams,
   hasActiveListFilters,
@@ -61,7 +74,7 @@ import { useOrderHubPageClamp } from './useOrderHubPageClamp';
 import OrderHubOffPageSelectionBanner from '@/components/newcomponents/customui/orders/OrderHubOffPageSelectionBanner';
 import { isOrderSelectedOffFilteredPage } from './orderHubSelection';
 
-const TransferOrdersPage: React.FC = () => {
+const TransferOrdersPageContent: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const factorySeed = parsePageFactoryFilterParam(searchParams.get('factory'));
   const { factoryFilter, setPageFactory } = usePageFactoryScope({
@@ -82,6 +95,7 @@ const TransferOrdersPage: React.FC = () => {
   }, []);
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [tourCreateOpen, setTourCreateOpen] = useState(false);
   const [filtersPopoverOpen, setFiltersPopoverOpen] = useState(() =>
     hasActiveListFilters(new URLSearchParams(window.location.search), 'transfer'),
   );
@@ -228,12 +242,164 @@ const TransferOrdersPage: React.FC = () => {
   });
 
   const tourSample = useTourSampleDetail([HELP_GUIDE_TOUR_ID.transferOrders]);
+  const {
+    state: tourSnapshot,
+    seed: seedTourSnapshot,
+    clear: clearTourSnapshot,
+  } = useTransferTourSnapshot();
+  const { workspace, user } = useAppSelector((s) => s.auth);
+  const tourWasActiveRef = useRef(false);
+  const sampleOpenWasRef = useRef(false);
   useOpenFiltersOnTourEvent('tr-filters-bar', setFiltersPopoverOpen);
   useCloseFiltersOnTourEvent('tr-filters-bar', setFiltersPopoverOpen);
+  useOpenCreateTransferOnTourEvent(setTourCreateOpen);
+
+  const tourCreateConfig = useMemo((): TransferTourCreateConfig | null => {
+    if (!tourSample.tourActive) return null;
+    return buildTransferTourCreateConfig(factories, machines);
+  }, [tourSample.tourActive, factories, machines]);
+
+  const seedSnapshotIfNeeded = useCallback(() => {
+    if (tourSnapshot.active) return;
+    if (workspace?.id == null || user?.id == null) return;
+    if (tourCreateConfig == null) return;
+    seedTourSnapshot({
+      workspaceId: workspace.id,
+      userId: user.id,
+      userName: user.name ?? user.email ?? null,
+      sourceFactoryId: tourCreateConfig.sourceFactoryId,
+      destMachineId: tourCreateConfig.destMachineId,
+      description: tourCreateConfig.orderDescription,
+    });
+  }, [tourSnapshot.active, workspace?.id, user, tourCreateConfig, seedTourSnapshot]);
+
+  useEffect(() => {
+    if (!tourSample.sampleOpen) {
+      sampleOpenWasRef.current = false;
+      return;
+    }
+    const wasOpen = sampleOpenWasRef.current;
+    sampleOpenWasRef.current = true;
+    if (wasOpen) return;
+    seedSnapshotIfNeeded();
+  }, [tourSample.sampleOpen, seedSnapshotIfNeeded]);
+
+  const exitPostTourSampleExplore = useCallback(() => {
+    setPostTourSampleExplore(false);
+    tourSample.closeSample();
+    clearTourSnapshot();
+  }, [clearTourSnapshot, tourSample]);
+
+  const postTourExploreToastShownRef = useRef(false);
+
+  useEffect(() => {
+    if (!tourSample.postTourExplore) {
+      postTourExploreToastShownRef.current = false;
+      return;
+    }
+    if (postTourExploreToastShownRef.current) return;
+    postTourExploreToastShownRef.current = true;
+    appToast.success('Tour complete — explore the sample transfer. Pick another order when you are done.');
+  }, [tourSample.postTourExplore]);
+
+  useEffect(() => {
+    const active = tourSample.tourActive;
+    if (active === tourWasActiveRef.current) return;
+    tourWasActiveRef.current = active;
+
+    if (active) {
+      setPostTourSampleExplore(false);
+      tourSample.closeSample();
+      sampleOpenWasRef.current = false;
+      clearTourSnapshot();
+      setSelectedOrderId(null);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('orderId');
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
+
+    if (tourSample.postTourExplore) {
+      setTourCreateOpen(false);
+      setIsAddOpen(false);
+      return;
+    }
+
+    setTourCreateOpen(false);
+    setIsAddOpen(false);
+    tourSample.closeSample();
+    sampleOpenWasRef.current = false;
+    clearTourSnapshot();
+    setSelectedOrderId(null);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('orderId');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [tourSample, clearTourSnapshot, setSearchParams]);
+
+  useEffect(() => {
+    if (tourSample.tourActive || tourSample.postTourExplore) return;
+    if (!isTransferTourSnapshotOrderId(selectedOrderId)) return;
+    setSelectedOrderId(null);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('orderId');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [tourSample.tourActive, tourSample.postTourExplore, selectedOrderId, setSearchParams]);
+
+  useEffect(() => {
+    if (!tourSample.postTourExplore) return;
+    if (!tourSnapshot.active) return;
+    if (selectedOrderId != null) exitPostTourSampleExplore();
+  }, [tourSample.postTourExplore, selectedOrderId, tourSnapshot.active, exitPostTourSampleExplore]);
+
+  const closeSnapshotDetail = useCallback(() => {
+    clearTourSnapshot();
+    tourSample.closeSample();
+    if (tourSample.postTourExplore) {
+      setPostTourSampleExplore(false);
+    }
+  }, [clearTourSnapshot, tourSample]);
+
+  const showSnapshotDetail =
+    tourSnapshot.active &&
+    (tourSample.sampleOpen || tourSample.tourActive || tourSample.postTourExplore);
+  const snapshotOrder = showSnapshotDetail ? tourSnapshot.order : null;
+  const detailOrder = snapshotOrder ?? selectedOrder;
+
+  const openAddTransfer = useCallback(() => {
+    if (tourSample.tourActive) {
+      setTourCreateOpen(true);
+      return;
+    }
+    setIsAddOpen(true);
+  }, [tourSample.tourActive]);
+
+  useEffect(() => {
+    if (!tourSample.tourActive) {
+      setFiltersPopoverOpen(false);
+      setTourCreateOpen(false);
+      setIsAddOpen(false);
+    }
+  }, [tourSample.tourActive]);
 
   const selectedOrderFromUrl = searchParams.get('orderId');
 
   useEffect(() => {
+    if (tourSample.tourActive) return;
     if (!selectedOrderFromUrl) return;
     const parsed = Number(selectedOrderFromUrl);
     if (Number.isNaN(parsed)) {
@@ -247,8 +413,19 @@ const TransferOrdersPage: React.FC = () => {
       );
       return;
     }
+    if (!tourSample.tourActive && !tourSample.postTourExplore && parsed === TRANSFER_TOUR_ORDER_ID) {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.delete('orderId');
+          return next;
+        },
+        { replace: true },
+      );
+      return;
+    }
     setSelectedOrderId(parsed);
-  }, [selectedOrderFromUrl, setSearchParams]);
+  }, [selectedOrderFromUrl, setSearchParams, tourSample.tourActive, tourSample.postTourExplore]);
 
   useEffect(() => {
     if (selectedOrderId == null || selectedFromList != null || !selectedByIdError) return;
@@ -281,6 +458,7 @@ const TransferOrdersPage: React.FC = () => {
   };
 
   useResetSelectionWhenTourStarts(tourSample.tourActive, () => {
+    clearTourSnapshot();
     tourSample.closeSample();
     setSelectedOrder(null);
   });
@@ -315,6 +493,7 @@ const TransferOrdersPage: React.FC = () => {
   };
 
   const handleDelete = async (o: TransferOrder) => {
+    if (isTransferTourSnapshotOrderId(o.id)) return;
     if (!window.confirm(`Delete transfer order ${o.transfer_number}?`)) return;
     try {
       await deleteOrder(o.id).unwrap();
@@ -330,11 +509,14 @@ const TransferOrdersPage: React.FC = () => {
     <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <TransferOrdersPageHeader
-          selectedOrderNumber={selectedOrder?.transfer_number ?? null}
-          onClearSelection={() => setSelectedOrder(null)}
+          selectedOrderNumber={detailOrder?.transfer_number ?? null}
+          onClearSelection={() => {
+            if (showSnapshotDetail) closeSnapshotDetail();
+            else setSelectedOrder(null);
+          }}
           searchInput={searchInput}
           onSearchInputChange={setSearchInput}
-          onAdd={() => setIsAddOpen(true)}
+          onAdd={openAddTransfer}
           headerToolbarExtras={
             <TransferOrderHeaderFilters
               open={filtersPopoverOpen}
@@ -369,7 +551,7 @@ const TransferOrdersPage: React.FC = () => {
         <div className="flex-1 min-h-0 flex overflow-hidden bg-background">
           <TransferOrderNavigatorPanel
             className={cn(
-              (selectedOrder || tourSample.sampleOpen) && 'max-lg:hidden',
+              (detailOrder != null || tourSample.sampleOpen) && 'max-lg:hidden',
               !isLgScreen && 'flex-1 border-r-0',
             )}
             orders={orders}
@@ -389,18 +571,23 @@ const TransferOrdersPage: React.FC = () => {
             }
             emptyHintNoOpen={!showCompleteOrders && !hasActiveFilters}
             onSelectOrder={(id) => {
-              tourSample.closeSample();
+              if (tourSample.postTourExplore) exitPostTourSampleExplore();
+              else {
+                clearTourSnapshot();
+                tourSample.closeSample();
+              }
               setSelectedOrder(id);
             }}
-            showSample={tourSample.tourActive}
+            showSample={tourSample.tourActive || tourSample.postTourExplore}
             hideRealOrders={tourSample.tourActive}
-            sampleSelected={tourSample.sampleOpen}
+            sampleSelected={showSnapshotDetail}
             onSelectSample={() => {
               setSelectedOrder(null);
               tourSample.openSample();
+              seedSnapshotIfNeeded();
             }}
             onDeleteOrder={handleDelete}
-            onAddOrder={() => setIsAddOpen(true)}
+            onAddOrder={openAddTransfer}
             routeLabel={renderRouteLabel}
             formatDate={formatDate}
           />
@@ -408,11 +595,20 @@ const TransferOrdersPage: React.FC = () => {
           <div
             className={cn(
               'flex-1 min-w-0 min-h-0 overflow-hidden',
-              !selectedOrder && !tourSample.sampleOpen && 'max-lg:hidden',
+              !detailOrder && !tourSample.sampleOpen && 'max-lg:hidden',
             )}
           >
-            {tourSample.sampleOpen ? (
-              <TransferOrderTourSampleDetail />
+            {showSnapshotDetail && snapshotOrder ? (
+              <div className="flex h-full min-h-0 flex-col overflow-hidden">
+                <div className="min-h-0 flex-1 overflow-hidden">
+                  <TransferOrderDetailPanel
+                    order={snapshotOrder}
+                    onClose={closeSnapshotDetail}
+                    skipOrderRefetch
+                    showCompleteOrders={showCompleteOrders}
+                  />
+                </div>
+              </div>
             ) : selectedOrder ? (
               <div className="flex h-full min-h-0 flex-col overflow-hidden">
                 {isOffFilteredPage ? (
@@ -436,7 +632,11 @@ const TransferOrdersPage: React.FC = () => {
                 routeSubtext={(o) => transferRouteLabel(o, labelCtx)}
                 hideOrderLists={tourSample.tourActive}
                 onSelectOrder={(id) => {
-                  tourSample.closeSample();
+                  if (tourSample.postTourExplore) exitPostTourSampleExplore();
+                  else {
+                    clearTourSnapshot();
+                    tourSample.closeSample();
+                  }
                   setSelectedOrder(id);
                 }}
               />
@@ -446,9 +646,19 @@ const TransferOrdersPage: React.FC = () => {
       </div>
 
       <AddTransferOrderDialog
-        open={isAddOpen}
-        onOpenChange={setIsAddOpen}
+        open={isAddOpen || tourCreateOpen}
+        onOpenChange={(next) => {
+          if (tourCreateOpen) setTourCreateOpen(next);
+          else setIsAddOpen(next);
+        }}
+        tourCreateConfig={tourCreateOpen ? tourCreateConfig : null}
         onSuccess={(createdOrder) => {
+          if (tourCreateOpen) {
+            setTourCreateOpen(false);
+            tourSample.openSample();
+            seedSnapshotIfNeeded();
+            return;
+          }
           setSelectedOrder(createdOrder.id);
           setIsAddOpen(false);
         }}
@@ -456,5 +666,11 @@ const TransferOrdersPage: React.FC = () => {
     </>
   );
 };
+
+const TransferOrdersPage: React.FC = () => (
+  <TransferTourSnapshotProvider>
+    <TransferOrdersPageContent />
+  </TransferTourSnapshotProvider>
+);
 
 export default TransferOrdersPage;
