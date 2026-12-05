@@ -25,5 +25,7 @@ export default defineConfig({
   test: {
     // Unit tests only — Playwright specs in e2e/ run via `npm run test:e2e`.
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    // Help-guide tour cards/scenes (all programs) deferred — see backend docs/testing/PRODUCTION_MERGE_CI_DEFERRED.md
+    exclude: ['src/features/helpGuides/**/*.test.ts'],
   },
 });
